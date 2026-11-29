@@ -335,3 +335,88 @@ def test_DDrate_save_chiral(tmp_path):
     assert 'drde_Xe_SI' not in np.load(os.path.join(tmp_path, 'nreft', 'dRdE_nucleon.npz'))
     with pytest.raises(ValueError):
         DDrate_save(CARD, alphaq, 50., str(tmp_path), nuclear_model='klos')
+
+
+########################################################################################
+# Counts of the DM-nucleon experiments and rescaled limits (sigma_lim^resc(X) = sigma_lim sigma_X / sigma_eq)
+########################################################################################
+def _sigma_SI(c, m, mN=ce.mproton):
+    return (m * mN / (m + mN))**2 * c**2 / np.pi * ce.GEV2_TO_CM2
+
+
+def test_experiment_counts_split_and_equivalent_sigma():
+    """N_model = N_SI + N_SD; sigma_eq of the LZ counts = equivalent_sigma; SD p-only / n-only partial counts"""
+    c = ce.ChiralCouplings(c4A=(1e-6, -2e-7)) + ce.couplings_standard_SI(1e-9, 2e-9)
+    n = ce.experiment_counts(c, 50., "LZ")
+    assert n["model"] == pytest.approx(n["SI"] + n["SD"], rel=1e-12)
+    assert set(n["ref"]) == {"SI", "SD_n", "SD_p"}
+    assert n["SD_p_only"] > 0 and n["SD_n_only"] > 0
+    eq = ce.equivalent_sigma_from_counts(n)
+    old = ce.equivalent_sigma(c, 50.)
+    for k in ce.EQUIVALENT_SIGMA_KEYS:
+        assert eq[k] == pytest.approx(old[k], rel=1e-10)
+
+
+def test_preferred_curves_follow_the_dominant_signal():
+    si = ce.couplings_standard_SI(1e-8)
+    sdp = ce.ChiralCouplings(c4A=(1e-5, 0.))
+    sdn = ce.ChiralCouplings(c4A=(0., 1e-5))
+    assert ce.preferred_curves(ce.experiment_counts(si, 50., "LZ")) == ("SI", "SD_n", "SD_p")
+    assert ce.preferred_curves(ce.experiment_counts(sdn, 50., "LZ")) == ("SD_n", "SI", "SD_p")
+    assert ce.preferred_curves(ce.experiment_counts(sdp, 50., "LZ")) == ("SD_p", "SI", "SD_n")
+    assert ce.preferred_curves(ce.experiment_counts(sdn, 50., "PICO")) == ("SD_p",)
+
+
+def test_isoscalar_SI_rescaled_limit_is_the_published_curve():
+    """isoscalar SI: sigma_SI / sigma_eq = 1 up to the HKMS / Helm form factor difference (a few per cent)"""
+    c, m = 1e-8, 100.
+    eq = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.couplings_standard_SI(c), m, "LZ"))
+    assert _sigma_SI(c, m, ce.mnucleon) / eq["SI"] == pytest.approx(1., abs=0.07)
+
+
+def test_isospin_violating_SI_reproduces_the_isospin_factor():
+    """f_n/f_p = 2.5 on xenon: sigma_p^lim / sigma_lim^iso = A^2/(Z + (A-Z) f_n/f_p)^2 (isotope averaged, ~0.28)"""
+    c, m, r = 1e-9, 100., 2.5
+    eq = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.couplings_standard_SI(c, r * c), m, "LZ"))
+    Z, As, f = ce.TARGETS["Xe"]
+    w = np.array(f) * np.array(As)**2
+    iso = np.sum(w * np.array(As, float)**2) / np.sum(w * (Z + (np.array(As) - Z) * r)**2)
+    assert iso == pytest.approx(0.28, abs=0.01)
+    # rescaled sigma_p limit over the published (isoscalar) curve
+    assert _sigma_SI(c, m, ce.mnucleon) / eq["SI"] == pytest.approx(iso, rel=0.07)
+
+
+def test_SI_cancellation_gives_a_very_weak_rescaled_limit():
+    c, m = 1e-9, 100.
+    eq = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.couplings_standard_SI(c, -0.70 * c), m, "LZ"))
+    assert _sigma_SI(c, m) / eq["SI"] > 100.
+
+
+def test_pico_counts_fluorine_step_efficiency():
+    """PICO-60: proton-only SD model = the reference model (sigma_eq = sigma_SD_p); a neutron-only coupling is
+    suppressed on 19F; below the 3.29 keV threshold no reference signal (nan)"""
+    m = 50.
+    c4 = 1e-6
+    sig_p = 3 * (m * ce.mproton / (m + ce.mproton))**2 * c4**2 / (16 * np.pi) * ce.GEV2_TO_CM2
+    eq = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(c4A=(c4, 0.)), m, "PICO"))
+    assert set(eq) == {"SD_p"}
+    assert eq["SD_p"] == pytest.approx(sig_p, rel=1e-10)
+    eqn = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(c4A=(0., c4)), m, "PICO"))
+    assert eqn["SD_p"] < 0.1 * sig_p
+    # the step: a model whose recoils all lie below 3.29 keV has no counts
+    E = np.array([3.0, 3.29, 3.5])
+    assert ce.pico60_efficiency(E).tolist() == [0., 1., 1.]
+    assert np.isnan(ce.equivalent_sigma_from_counts(
+        ce.experiment_counts(ce.ChiralCouplings(c4A=(c4, 0.)), 2., "PICO"))["SD_p"])
+    assert ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(), m, "PICO"))["SD_p"] == 0.
+
+
+def test_rescaling_inputs_mdm():
+    from rapidd.calc_dRdE import rescaling_inputs_mdm, equivalent_sigma_mdm
+    alphaq = {'alpha_u': (1e-9, 0., 1e-6, 0.), 'alpha_d': (2e-9, 0., 0., 0.)}
+    out = rescaling_inputs_mdm(CARD, alphaq, 50.)
+    assert set(out) == {"LZ", "PICO"}
+    assert out["LZ"]["curves"][0] in ("SI", "SD_n", "SD_p") and out["PICO"]["curves"] == ("SD_p",)
+    eq = equivalent_sigma_mdm(CARD, alphaq, 50.)
+    for k in ce.EQUIVALENT_SIGMA_KEYS:
+        assert out["LZ"]["sigma_eq"][k] == pytest.approx(eq['sigmaN_%s_eq' % k], rel=1e-10)
