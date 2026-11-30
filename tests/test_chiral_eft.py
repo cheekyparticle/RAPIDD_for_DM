@@ -1,6 +1,8 @@
 """Chiral EFT structure factors (rapidd.chiral_eft): SI of Hoferichter, Klos, Menendez, Schwenk 2019 (HKMS), SD of
 Hoferichter, Menendez, Schwenk 2020 (HMS) and Hu et al. 2022 (Hu2022), and the equivalent cross sections of the
 LZ limits."""
+import os
+
 import numpy as np
 import pytest
 
@@ -392,15 +394,53 @@ def test_SI_cancellation_gives_a_very_weak_rescaled_limit():
     assert _sigma_SI(c, m) / eq["SI"] > 100.
 
 
+def _sigma_SD(c, m, mN=ce.mproton):
+    return 3 * (m * mN / (m + mN))**2 * c**2 / (16 * np.pi) * ce.GEV2_TO_CM2
+
+
+def test_reference_models_cover_the_published_curves():
+    for exp, (target, curves) in ce.EXPERIMENTS.items():
+        assert set(ce.REFERENCE_MODELS[exp]) == set(curves)
+        assert os.path.isfile(ce.REFERENCE_HALOS[exp])
+    assert ce.REFERENCE_MODELS["LZ"] == {"SI": "Helm", "SD_n": "HMS2020", "SD_p": "HMS2020"}
+    assert ce.REFERENCE_MODELS["PICO"] == {"SD_p": "Fitz2012"}
+    assert ce.REFERENCE_HALOS["LZ"] == rapidd.halo_path
+
+
+def test_difrate_nreft_O4_restores_the_coefficients():
+    """the one-body O_4 reference rate = rapidd.difrate_dER with the same O_4 coefficient, and leaves the
+    DM-nucleon coefficients set by the user unchanged"""
+    m, c4, E = 100., 1e-6, np.array([5., 20., 60.])
+    rapidd.reset_coefficients()
+    rapidd.set_any_Ncoeff(c4 * vev**2, 4, 'p')
+    direct = rapidd.difrate_dER(0.3, m, E, target='F', basis='Fitz2012')
+    rapidd.reset_coefficients()
+    rapidd.set_any_Ncoeff(0.3, 1, 'n')
+    rapidd.set_any_Ncoeff(0.2, 7, 'p', q_power=2)
+    try:
+        r = ce.difrate_nreft_O4(0.3, m, E, c4, 'p')
+        assert r == pytest.approx(direct, rel=1e-12)
+        assert rapidd.Cn_val(1) == 0.3 and rapidd.Cp_val(7, 2) == 0.2 and rapidd.Cp_val(4) == 0.
+        # j_chi scaling as the chiral EFT SD rates: j_chi (j_chi + 1)/(3/4)
+        assert ce.difrate_nreft_O4(0.3, m, E, c4, 'p', jchi=1.) == pytest.approx(r * 2. / 0.75, rel=1e-12)
+    finally:
+        rapidd.reset_coefficients()
+
+
 def test_pico_counts_fluorine_step_efficiency():
-    """PICO-60: proton-only SD model = the reference model (sigma_eq = sigma_SD_p); a neutron-only coupling is
+    """PICO-60: the reference model of the SD_p curve is the one-body Fitz2012 O_4 rate (the PICO signal model), so a
+    proton-only model has sigma_eq = sigma_SD_p HMS/Fitz2012 = sigma_SD_p / 1.31; a neutron-only coupling is
     suppressed on 19F; below the 3.29 keV threshold no reference signal (nan)"""
     m = 50.
     c4 = 1e-6
-    sig_p = 3 * (m * ce.mproton / (m + ce.mproton))**2 * c4**2 / (16 * np.pi) * ce.GEV2_TO_CM2
-    eq = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(c4A=(c4, 0.)), m, "PICO"))
+    sig_p = _sigma_SD(c4, m)
+    p_only = ce.ChiralCouplings(c4A=(c4, 0.))
+    eq = ce.equivalent_sigma_from_counts(ce.experiment_counts(p_only, m, "PICO"))
     assert set(eq) == {"SD_p"}
-    assert eq["SD_p"] == pytest.approx(sig_p, rel=1e-10)
+    hms = ce.pico60_counts(lambda E: ce.difrate_chiral(0.3, m, E, p_only, 'F'))
+    fitz = ce.pico60_counts(lambda E: ce.difrate_nreft_O4(0.3, m, E, c4, 'p', 'F', 'Fitz2012'))
+    assert eq["SD_p"] == pytest.approx(sig_p * hms / fitz, rel=1e-10)
+    assert sig_p / eq["SD_p"] == pytest.approx(1.305, abs=0.005)
     eqn = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(c4A=(0., c4)), m, "PICO"))
     assert eqn["SD_p"] < 0.1 * sig_p
     # the step: a model whose recoils all lie below 3.29 keV has no counts
@@ -409,6 +449,43 @@ def test_pico_counts_fluorine_step_efficiency():
     assert np.isnan(ce.equivalent_sigma_from_counts(
         ce.experiment_counts(ce.ChiralCouplings(c4A=(c4, 0.)), 2., "PICO"))["SD_p"])
     assert ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(), m, "PICO"))["SD_p"] == 0.
+    # scalar DM: no SD signal of the reference model either
+    assert np.isnan(ce.equivalent_sigma_from_counts(ce.experiment_counts(p_only, m, "PICO", jchi=0.))["SD_p"])
+
+
+@pytest.mark.parametrize("m", [30., 100., 1000.])
+def test_pico_reference_model_weakens_the_proton_only_limit(m):
+    """same halo for model and reference: sigma_SD_p / sigma_eq = Fitz2012/HMS = 1.30-1.31 for a proton-only coupling,
+    and sigma_eq is 1/1.31 of the one with the HMS reference for any coupling (here isoscalar)"""
+    c4 = 1e-6
+    for c in (ce.ChiralCouplings(c4A=(c4, 0.)), ce.ChiralCouplings(c4A=(c4, c4))):
+        n = ce.experiment_counts(c, m, "PICO", halo=rapidd.halo_path)
+        hms_ref = ce.pico60_counts(lambda E: ce.difrate_chiral(0.3, m, E, ce.ChiralCouplings(c4A=(c4, 0.)), 'F'))
+        old = _sigma_SD(c4, m) * n["model"] / hms_ref   # sigma_eq with the HMS reference
+        new = ce.equivalent_sigma_from_counts(n)["SD_p"]
+        assert old / new == pytest.approx(1.307, abs=0.006)
+    eq_p = ce.equivalent_sigma_from_counts(ce.experiment_counts(ce.ChiralCouplings(c4A=(c4, 0.)), m, "PICO"))
+    assert _sigma_SD(c4, m) / eq_p["SD_p"] == pytest.approx(1.307, abs=0.006)
+
+
+def test_pico_published_halo():
+    """reference_halo='published': N_ref of PICO-60 with the SHM of arXiv:1902.04031 (v0 = 220, vesc = 544,
+    vEarth = 232 km/s), N_model with the halo of the model; with the PICO halo for both, the same as one halo"""
+    c, m = ce.ChiralCouplings(c4A=(1e-6, 0.)), 100.
+    pub = ce.experiment_counts(c, m, "PICO", halo=rapidd.halo_path, reference_halo="published")
+    exp = ce.experiment_counts(c, m, "PICO", halo=rapidd.halo_path, reference_halo=ce.PICO60_HALO_PATH)
+    assert pub["ref"]["SD_p"] == pytest.approx(exp["ref"]["SD_p"], rel=1e-12)
+    assert pub["model"] == pytest.approx(exp["model"], rel=1e-12)
+    pico = ce.experiment_counts(c, m, "PICO", halo=ce.PICO60_HALO_PATH)
+    assert pico["ref"]["SD_p"] == pytest.approx(pub["ref"]["SD_p"], rel=1e-12)
+    # the PICO halo is slower than the SHM of arXiv:2105.00599: fewer events at the same cross section
+    same = ce.experiment_counts(c, m, "PICO", halo=rapidd.halo_path)
+    assert 1.05 < same["ref"]["SD_p"] / pub["ref"]["SD_p"] < 1.15
+    # the LZ reference halo is core.halo_path
+    lz = ce.experiment_counts(c, m, "LZ", halo=ce.PICO60_HALO_PATH, reference_halo="published")
+    lz_std = ce.experiment_counts(c, m, "LZ", halo=ce.PICO60_HALO_PATH, reference_halo=rapidd.halo_path)
+    assert lz["ref"] == pytest.approx(lz_std["ref"], rel=1e-12)
+    rapidd.read_halo(rapidd.halo_path)
 
 
 def test_rescaling_inputs_mdm():
@@ -417,6 +494,11 @@ def test_rescaling_inputs_mdm():
     out = rescaling_inputs_mdm(CARD, alphaq, 50.)
     assert set(out) == {"LZ", "PICO"}
     assert out["LZ"]["curves"][0] in ("SI", "SD_n", "SD_p") and out["PICO"]["curves"] == ("SD_p",)
+    from rapidd.alpha_map import chiral_couplings_mdm as _cc
+    pico = ce.equivalent_sigma_from_counts(ce.experiment_counts(_cc(CARD, alphaq, 50.), 50., "PICO",
+                                                                halo=rapidd.halo_path,
+                                                                reference_halo=ce.PICO60_HALO_PATH))
+    assert out["PICO"]["sigma_eq"]["SD_p"] == pytest.approx(pico["SD_p"], rel=1e-10)
     eq = equivalent_sigma_mdm(CARD, alphaq, 50.)
     for k in ce.EQUIVALENT_SIGMA_KEYS:
         assert out["LZ"]["sigma_eq"][k] == pytest.approx(eq['sigmaN_%s_eq' % k], rel=1e-10)

@@ -72,15 +72,16 @@ def rescaling_inputs_mdm(card, alphaq, dmmass, experiments=("LZ", "PICO"), halo_
     cross section of the reference model of each curve with the same expected signal as the model
     (rapidd.chiral_eft.experiment_counts; 0: no signal, nan: no signal of the reference model), so that
     R = sigma_eq / sigma_lim and the limit on a cross section sigma_X of the model is sigma_X / R. The model uses
-    the halo table halo_path (the halo of the card), the reference models the standard SHM (core.halo_path).
+    the halo table halo_path (the halo of the card), the reference models the signal model and the halo of the
+    published curves (rapidd.chiral_eft.REFERENCE_MODELS and REFERENCE_HALOS: LZ Helm / HMS with the SHM of
+    arXiv:2105.00599, core.halo_path; PICO-60 one-body Fitz2012 with the SHM of arXiv:1902.04031).
     Leaves loaded the halo table halo_path.'''
     from .alpha_map import chiral_couplings_mdm
     from .chiral_eft import experiment_counts, equivalent_sigma_from_counts, preferred_curves
-    from .core import halo_path as standard_halo_path
     couplings = chiral_couplings_mdm(card, alphaq, dmmass)
     out = {}
     for exp in experiments:
-        counts = experiment_counts(couplings, dmmass, exp, halo=halo_path, reference_halo=standard_halo_path)
+        counts = experiment_counts(couplings, dmmass, exp, halo=halo_path, reference_halo="published")
         out[exp] = {'sigma_eq': {k: float(v) for k, v in equivalent_sigma_from_counts(counts).items()},
                     'curves': preferred_curves(counts),
                     'si_fraction': float(counts['SI'] / counts['model']) if counts['model'] > 0. else float('nan')}

@@ -55,7 +55,9 @@ equivalent_sigma gives the DM-nucleon cross sections equivalent to a model in LZ
 as the reference model of each published LZ limit), to be compared directly with the published curves.
 experiment_counts gives the expected signals of the model and of the reference models of LZ (xenon) and PICO-60
 (19F, step efficiency at 3.29 keV), from which R = sigma_eq/sigma_lim and the limits rescaled to the model
-sigma_X/R (preferred_curves chooses the published curve closest to the signal of the model).
+sigma_X/R (preferred_curves chooses the published curve closest to the signal of the model). The reference model
+of each curve uses the signal model of the collaboration (REFERENCE_MODELS: Helm and HMS for LZ, the one-body
+NREFT responses of arXiv:1203.3542 for PICO-60) and, with reference_halo='published', its halo (REFERENCE_HALOS).
 
 Not included: the velocity-suppressed terms xi_5, xi_8, xi_11 of HKMS Eq. 1 (O_5, O_8, O_11: for the SS, VV,
 AA and TT couplings only O_5 from VV appears, suppressed by (q v / m_chi)^2 < 1e-6), the spin-2 couplings,
@@ -70,7 +72,7 @@ from dataclasses import dataclass, replace
 import ctypes
 import numpy as np
 
-from .core import _crapidd, base_dir, nucleus_mass, mproton, mneutron, mnucleon
+from .core import _crapidd, base_dir, halo_path, nucleus_mass, mproton, mneutron, mnucleon
 from .alpha_map import gev_to_pb, pb_to_cm2
 
 ########################################################################################
@@ -833,6 +835,25 @@ def _reference_couplings(mDM, sigma_ref=SIGMA_REF):
 # DM-nucleon experiments of the rescaled limits: target, published curves (reference models) in the default order
 EXPERIMENTS = {"LZ": ("Xe", ("SI", "SD_n", "SD_p")),
                "PICO": ("F", ("SD_p",))}
+# Signal model of each published curve, i.e. the reference model of R (reference_spectrum), as used by the
+# collaboration to derive the limit:
+#   'Helm'     isoscalar O_1 with the Helm form factor (difrate_helm_SI);
+#   'HMS2020'  axial-vector coupling to one nucleon, HMS central structure factors with the two-body currents
+#              (difrate_chiral);
+#   'Fitz2012' O_4 on one nucleon with the one-body NREFT responses of arXiv:1203.3542 (rapidd.difrate_dER with
+#              basis 'Fitz2012', i.e. Sigma' + Sigma'').
+# LZ 2024 (arXiv:2410.17036): Helm for SI and HMS for SD. PICO-60 (arXiv:1902.04031, Sec. VI): "the sum of the
+# Sigma' and Sigma'' terms" of Table 1 of arXiv:1203.3542 for SD, with the dmdd package. The Fitz2012 fits of 19F
+# are accurate up to the largest recoil of the halo (~250 keV, y = (q b/2)^2 < 0.18): within 0.3% of Anand2013.
+REFERENCE_MODELS = {"LZ": {"SI": "Helm", "SD_n": "HMS2020", "SD_p": "HMS2020"},
+                    "PICO": {"SD_p": "Fitz2012"}}
+# Halo table of the published curves (reference_halo='published' in experiment_counts; rho = 0.3 GeV/cm^3 for all):
+#   LZ: SHM with the conventions of arXiv:2105.00599 (core.halo_path: v0 = 238, vesc = 544 km/s, annual-average
+#       lab-frame speed);
+#   PICO-60: SHM of arXiv:1902.04031, Sec. VI (v0 = 220, vesc = 544, vEarth = 232 km/s, sharp cutoff), the table
+#       lib/halo_table/halo_table_SHM_PICO60.dat = core.calc_halo(path, 'SHM', vesc=544, v0=220, ve=232).
+PICO60_HALO_PATH = os.path.join(base_dir, '..', 'lib', 'halo_table', 'halo_table_SHM_PICO60.dat')
+REFERENCE_HALOS = {"LZ": halo_path, "PICO": PICO60_HALO_PATH}
 # PICO-60 C3F8 (arXiv:1902.04031): Seitz threshold of the 2017 run. The nucleation efficiencies are published only
 # as a figure: the efficiency is approximated by a step (1 above the threshold, 0 below)
 PICO60_THRESHOLD = 3.29     # keV
@@ -851,14 +872,57 @@ def pico60_counts(spectrum_fn):
     return np.trapezoid(spectrum_fn(E), E)
 
 
+def difrate_nreft_O4(rhoDM, mDM, ER, c, nucleon, target="F", basis="Fitz2012", jchi=0.5):
+    """dR/dE_R [events/kg/day/keV] of O_4 = S_chi.S_N with the coefficient c [GeV^-2] on one nucleon ('p' or 'n')
+    and the one-body NREFT responses basis (rapidd.difrate_dER), scaled by j_chi (j_chi + 1)/(3/4) as the chiral EFT
+    SD rates (the NREFT rate is that of a spin-1/2 DM). The DM-nucleon coefficients set with set_any_Ncoeff are
+    restored afterwards."""
+    from .core import Q_POWERS, _Ncoeff_val, set_any_Ncoeff, difrate_dER, vev
+    keys = [(op, nuc, qp) for op in range(16) for nuc in "pn" for qp in Q_POWERS]
+    saved = {k: _Ncoeff_val(*k) for k in keys}
+    try:
+        for k in keys:
+            set_any_Ncoeff(0., k[0], k[1], k[2])
+        set_any_Ncoeff(c * vev**2, 4, nucleon)
+        rate = np.asarray(difrate_dER(rhoDM, mDM, np.atleast_1d(np.asarray(ER, dtype=float)), target=target,
+                                      basis=basis), dtype=float)
+    finally:
+        for k, v in saved.items():
+            set_any_Ncoeff(v, k[0], k[1], k[2])
+    return jchi * (jchi + 1.) / 0.75 * rate
+
+
+def reference_spectrum(experiment, curve, mDM, sigma_ref=SIGMA_REF, jchi=0.5, rhoDM=0.3):
+    """dR/dE_R(E [keV]) of the reference model of a published curve of experiment at the DM-nucleon cross section
+    sigma_ref [cm^2], with the signal model of the collaboration (REFERENCE_MODELS) and the normalizations of
+    _reference_couplings (sigma_SI = mu_N^2 c^2/pi, sigma_SD = 3 mu_N^2 c^2/(16 pi)); the halo is the loaded one"""
+    target = EXPERIMENTS[experiment][0]
+    model = REFERENCE_MODELS[experiment][curve]
+    c_si, c_n, c_p = _reference_couplings(mDM, sigma_ref)
+    if curve == "SI":
+        if model != "Helm":
+            raise ValueError("unknown SI reference model %s" % model)
+        return lambda E: difrate_helm_SI(rhoDM, mDM, E, c_si, target)
+    c, nucleon = (c_p, "p") if curve == "SD_p" else (c_n, "n")
+    if model == "HMS2020":
+        aA = (c, 0.) if nucleon == "p" else (0., c)
+        return lambda E: difrate_chiral(rhoDM, mDM, E, ChiralCouplings(c4A=aA), target, jchi=jchi)
+    if model == "Fitz2012":
+        return lambda E: difrate_nreft_O4(rhoDM, mDM, E, c, nucleon, target, "Fitz2012", jchi)
+    raise ValueError("unknown SD reference model %s" % model)
+
+
 def experiment_counts(couplings, mDM, experiment="LZ", jchi=0.5, sigma_ref=SIGMA_REF, halo=None, reference_halo=None):
     """
     Expected signal (up to the exposure, at rho = 0.3 GeV/cm^3) of the model and of the reference models of the
     published curves of a DM-nucleon experiment:
       'LZ'   : xenon, LZ 2024 NR efficiency (lz_counts); curves SI, SD_n, SD_p (also used for the XLZD projection);
       'PICO' : 19F, step efficiency at the 3.29 keV threshold (pico60_counts); curve SD_p.
-    N_model uses the halo table halo (the one loaded with read_halo if None), N_ref the halo table reference_halo
-    (the same if None); the reference models are those of equivalent_sigma.
+    N_model is the chiral EFT rate of the full model (difrate_chiral) with the halo table halo (the one loaded with
+    read_halo if None). N_ref is the rate of the reference model of each curve with the signal model of the
+    collaboration (REFERENCE_MODELS, reference_spectrum: LZ Helm / HMS, PICO-60 one-body Fitz2012) and the halo table
+    reference_halo: the same as N_model if None, the halo of the published curve (REFERENCE_HALOS) if 'published',
+    or a path.
 
     Returns {'model': N_model, 'SI': N of the SI couplings only, 'SD': N of the SD couplings only (N_model = SI + SD),
     'SD_p_only', 'SD_n_only': N of the SD couplings with only the proton / only the neutron coupling (0 without SD
@@ -867,6 +931,8 @@ def experiment_counts(couplings, mDM, experiment="LZ", jchi=0.5, sigma_ref=SIGMA
     from .core import read_halo
     if experiment not in EXPERIMENTS:
         raise ValueError("experiment must be one of %s" % list(EXPERIMENTS))
+    if reference_halo == "published":
+        reference_halo = REFERENCE_HALOS[experiment]
     target, curves = EXPERIMENTS[experiment]
     counts = lz_counts if experiment == "LZ" else pico60_counts
     rho = 0.3
@@ -883,14 +949,10 @@ def experiment_counts(couplings, mDM, experiment="LZ", jchi=0.5, sigma_ref=SIGMA
     if couplings.has_sd:
         out["SD_p_only"] = n_of(ChiralCouplings(c4A=(couplings.c4A[0], 0.), c4T=(couplings.c4T[0], 0.)))
         out["SD_n_only"] = n_of(ChiralCouplings(c4A=(0., couplings.c4A[1]), c4T=(0., couplings.c4T[1])))
-    c_si, c_n, c_p = _reference_couplings(mDM, sigma_ref)
-    refs = {"SI": lambda E: difrate_helm_SI(rho, mDM, E, c_si, target),
-            "SD_n": lambda E: difrate_chiral(rho, mDM, E, ChiralCouplings(c4A=(0., c_n)), target, jchi=jchi),
-            "SD_p": lambda E: difrate_chiral(rho, mDM, E, ChiralCouplings(c4A=(c_p, 0.)), target, jchi=jchi)}
     if reference_halo is not None:
         read_halo(reference_halo)
     try:
-        out["ref"] = {k: counts(refs[k]) for k in curves}
+        out["ref"] = {k: counts(reference_spectrum(experiment, k, mDM, sigma_ref, jchi, rho)) for k in curves}
     finally:
         # leave loaded the halo of the model
         if reference_halo is not None and halo is not None:

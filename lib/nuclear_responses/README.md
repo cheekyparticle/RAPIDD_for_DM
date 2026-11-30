@@ -6,7 +6,7 @@ nuclear model, read by `read_nuclear_responses(dir)` when `rapidd` is imported.
 | file (`basis` of `rapidd.difrate_dER`) | basis | source | isotopes |
 |---|---|---|---|
 | `McElvain2022.txt` (default) | +, - | DMFormFactor v6 (arXiv:1308.6288) with the one-body density matrices of the [Elastic](https://github.com/Berkeley-Electroweak-Physics/Elastic) repository (arXiv:2208.07945); interactions in the header | 12C, 13C, 16O, 18O, 19F, 23Na, 27Al, 28-30Si, 40Ar, 40Ca, 70-76Ge, 127I, 133Cs, 128-136Xe |
-| `Fitz2012.txt` | p, n | fits of arXiv:1203.3542 (they diverge at E_R > 100 keV) | 16O, 19F, 23Na, 28Si, 40Ar, 40Ca, 70-76Ge, 127I, 128-136Xe |
+| `Fitz2012.txt` | p, n | fits of arXiv:1203.3542 (they diverge at E_R > 100 keV in heavy nuclei; in 19F they stay within 0.3% of Anand2013 up to the largest recoil of the halo, ~250 keV) | 16O, 19F, 23Na, 28Si, 40Ar, 40Ca, 70-76Ge, 127I, 128-136Xe |
 | `Anand2013.txt` | +, - | DMFormFactor v6 (arXiv:1308.6288) with its default density matrices | 19F, 23Na, 28-30Si, 70-76Ge, 127I, 128-136Xe |
 | `Khaleq2023.txt` | p, n | arXiv:2311.15764, App. E.7 (SN100PN interaction) | 128-136Xe |
 
