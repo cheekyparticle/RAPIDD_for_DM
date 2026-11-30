@@ -66,7 +66,9 @@ def equivalent_sigma_mdm(card, alphaq, dmmass, halo_path=halo_path):
 def rescaling_inputs_mdm(card, alphaq, dmmass, experiments=("LZ", "PICO"), halo_path=halo_path):
     '''Inputs of the rescaled DM-nucleon limits of MadDM, per experiment ('LZ': xenon, LZ 2024 efficiency, also used
     for the XLZD projection; 'PICO': 19F, step efficiency at 3.29 keV): {experiment: {'sigma_eq': {curve: sigma_eq
-    [cm^2]}, 'curves': published curves ordered by preference (rapidd.chiral_eft.preferred_curves)}}. sigma_eq is the
+    [cm^2]}, 'curves': published curves ordered by preference (rapidd.chiral_eft.preferred_curves), 'si_fraction':
+    fraction of the expected signal of the model from its SI couplings, N_SI / (N_SI + N_SD) (nan without signal)}}.
+    sigma_eq is the
     cross section of the reference model of each curve with the same expected signal as the model
     (rapidd.chiral_eft.experiment_counts; 0: no signal, nan: no signal of the reference model), so that
     R = sigma_eq / sigma_lim and the limit on a cross section sigma_X of the model is sigma_X / R. The model uses
@@ -80,7 +82,8 @@ def rescaling_inputs_mdm(card, alphaq, dmmass, experiments=("LZ", "PICO"), halo_
     for exp in experiments:
         counts = experiment_counts(couplings, dmmass, exp, halo=halo_path, reference_halo=standard_halo_path)
         out[exp] = {'sigma_eq': {k: float(v) for k, v in equivalent_sigma_from_counts(counts).items()},
-                    'curves': preferred_curves(counts)}
+                    'curves': preferred_curves(counts),
+                    'si_fraction': float(counts['SI'] / counts['model']) if counts['model'] > 0. else float('nan')}
     return out
 
 def DDrate_save(card, alphaq, dmmass, output_path, targets=NUCLEAR_TARGET_NAMES, halo_path=halo_path,

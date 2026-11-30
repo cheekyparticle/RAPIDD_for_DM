@@ -420,3 +420,11 @@ def test_rescaling_inputs_mdm():
     eq = equivalent_sigma_mdm(CARD, alphaq, 50.)
     for k in ce.EQUIVALENT_SIGMA_KEYS:
         assert out["LZ"]["sigma_eq"][k] == pytest.approx(eq['sigmaN_%s_eq' % k], rel=1e-10)
+    # SI fraction of the signal: N_SI / (N_SI + N_SD), 1 for an SI-only model, nan without signal
+    from rapidd.alpha_map import chiral_couplings_mdm
+    counts = ce.experiment_counts(chiral_couplings_mdm(CARD, alphaq, 50.), 50., "LZ")
+    assert out["LZ"]["si_fraction"] == pytest.approx(counts["SI"] / counts["model"], rel=1e-10)
+    assert 0. < out["LZ"]["si_fraction"] < 1.
+    si_only = rescaling_inputs_mdm(CARD, {'alpha_u': (1e-9, 0., 0., 0.)}, 50.)
+    assert si_only["LZ"]["si_fraction"] == pytest.approx(1.)
+    assert np.isnan(rescaling_inputs_mdm(CARD, {'alpha_u': (0., 0., 0., 0.)}, 50.)["LZ"]["si_fraction"])
