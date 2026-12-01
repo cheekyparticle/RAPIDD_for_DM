@@ -47,7 +47,7 @@ RAPIDD uses formalisms, codes and data of other authors: please cite also the wo
 - XENON1T: E. Aprile et al. (XENON), Phys. Rev. Lett. 123, 251801 (2019), [arXiv:1907.11485](https://arxiv.org/abs/1907.11485) ([data release](https://github.com/XENON1T/s2only_data_release)).
 - XENONnT: E. Aprile et al. (XENON), Phys. Rev. Lett. 137, 051003 (2026), [arXiv:2601.11296](https://arxiv.org/abs/2601.11296).
 - DAMIC-M: K. Aggarwal et al. (DAMIC-M), Phys. Rev. Lett. 135, 071002 (2025), [arXiv:2503.14617](https://arxiv.org/abs/2503.14617) ([limits](https://github.com/DAMIC-M/LBC_2025_HSBenchmark_Limits)); the rescaled limit also uses QCDark, C. E. Dreyer, R. Essig, M. Fernandez-Serra, A. Singal, C. Zhen, Phys. Rev. D 109, 115008 (2024), [arXiv:2306.14944](https://arxiv.org/abs/2306.14944), and the screening model of G. Cappellini, R. Del Sole, L. Reining, F. Bechstedt, Phys. Rev. B 47, 9892 (1993).
-- DarkSide-50: P. Agnes et al. (DarkSide-50), Phys. Rev. Lett. 130, 101002 (2023), [arXiv:2207.11968](https://arxiv.org/abs/2207.11968); Phys. Rev. Lett. 121, 111303 (2018), [arXiv:1802.06998](https://arxiv.org/abs/1802.06998).
+- DarkSide-50: P. Agnes et al. (DarkSide-50), Phys. Rev. Lett. 130, 101002 (2023), [arXiv:2207.11968](https://arxiv.org/abs/2207.11968); Phys. Rev. Lett. 121, 111303 (2018), [arXiv:1802.06998](https://arxiv.org/abs/1802.06998); ionization response of `dme_halo_ratio`: Phys. Rev. D 104, 082005 (2021), [arXiv:2107.08087](https://arxiv.org/abs/2107.08087).
 - LZ: J. Aalbers et al. (LZ), Phys. Rev. Lett. 135, 011802 (2025), [arXiv:2410.17036](https://arxiv.org/abs/2410.17036).
 - PICO-60: C. Amole et al. (PICO), Phys. Rev. D 100, 022001 (2019), [arXiv:1902.04031](https://arxiv.org/abs/1902.04031).
 - XLZD: J. Aalbers et al. (XLZD), Eur. Phys. J. C 85, 1192 (2025), [arXiv:2410.17137](https://arxiv.org/abs/2410.17137) (curves from [DirectDetectionPlots](https://github.com/cajohare/DirectDetectionPlots), C. A. J. O'Hare); J. Aalbers et al., J. Phys. G 50, 013001 (2023), [arXiv:2203.02309](https://arxiv.org/abs/2203.02309).
@@ -187,6 +187,7 @@ limit = rapidd.electron_limit(signal, coupling=1e-5)     # 90% CL on g/Lambda
 | `set_w2_sign`, `w2_sign` | sign convention of $W_2$ ("Liang", default, or "Catena") |
 | `set_er_energy_convention`, `er_energy_convention` | energy of the XENON1T response: $E_e$ + de-excitation photon ("electron", default) or $E_e + E_b$ ("deposited") |
 | `dm_response_electron` | DM responses $R_j$ (legacy normalization, used by MadDM for `sigma_e`) |
+| `dme_halo_ratio`, `dme_limit_signal`, `DME_REFERENCE_HALOS` | published XENONnT, DAMIC-M, DarkSide-50 limits taken to another halo |
 
 #### Silicon (crystal target)
 
@@ -206,6 +207,15 @@ per_Q = rapidd.difrate_dQ(rate)                                     # Q, dRdQ [e
 ```
 
 The QCDark2 heavy- and light-mediator rates are reproduced to $10^{-5}$ with the same quadrature, and within 0.4% (2.6% at 1 MeV) for the total rate and the rate per electron-hole pair with the log-log interpolation in $q$ of RAPIDD (`tests/test_electron_silicon.py`). `examples/damicm_dme_limit_rapidd.py` rescales the DAMIC-M limit (QCDark1 with analytic screening) to this response (`lib/experiments/DAMIC-M/DAMIC-M_2025_DMe_heavy_QCDark_RAPIDD.dat`).
+
+#### Published heavy-mediator limits and the halo
+
+The published $\bar\sigma_e$ limits of XENONnT, DAMIC-M and DarkSide-50 assume the SHM of [arXiv:2105.00599](https://arxiv.org/abs/2105.00599) ($v_0 = 238$, $v_\text{esc} = 544$ km/s, $\rho = 0.3$ GeV/cm$^3$), the default table `rapidd.halo_path` (`DME_REFERENCE_HALOS`). `dme_halo_ratio(experiment, mDM, halo)` gives $S(\text{halo of the limit})/S(\text{halo})$, the factor that takes a limit to the halo table `halo`, with $S$ the heavy-mediator signal of RAPIDD in the signal window of the experiment (`dme_limit_signal`): XENONnT, $E_e$ plus the de-excitation photon in [0.04, 0.7] keV (5 outer shells, no efficiency); DAMIC-M, $\sum_{Q=2}^{4}\epsilon_Q R_Q$ with the pattern efficiencies 0.38, 0.65, 0.79; DarkSide-50, 4 - 170 electrons, with the deposited energy converted by the DarkSide-50 ionization response ([arXiv:2107.08087](https://arxiv.org/abs/2107.08087): Thomas-Imel box model of Eq. 6, Fano factor 0.10; `ds50_mean_electrons`, `ds50_window_efficiency`). It is the DM-electron analogue of `reference_halo="published"` in `experiment_counts`. The ratio is mostly set by the end point of the spectrum: near the lowest masses of each limit it depends on the threshold (XENONnT at 40 - 60 MeV, DarkSide-50 at 14 - 30 MeV, where a Fano factor 0.3 changes it by up to 25%).
+
+```python
+rapidd.calc_halo('Lisanti.dat', profile='Lisanti', k_lisanti=1.5)
+rapidd.dme_halo_ratio("XENONnT", 0.1, 'Lisanti.dat')     # 1.23: the limit is 23% weaker for this halo
+```
 
 MadDM only uses the SI/SD path ($c_1^s$, $c_4^s$ at $q = 0$) through `rapidd.calc_dRdE.DDrate_electron_save` (targets `Xe`, `Ar`, `Si`; for silicon `dRdE_electron_Si.dat` and `dRdQ_electron_Si.dat`). The comparisons with arXiv:1912.08204 and with the XENON1T and XENONnT data releases are in `examples/checks_ER_rates.ipynb` and in the tests.
 
@@ -238,7 +248,7 @@ RAPIDD_for_DM/
 │   ├── checks_NR_rates.ipynb     # nuclear models, modulation, chiral EFT and LZ limits, 19F responses
 │   ├── evaluate_ER_rates.ipynb   # DM-electron scattering rates, signals and limits (tutorial)
 │   ├── checks_ER_rates.ipynb     # arXiv:1912.08204, XENON1T release, wimprates and XENONnT limits
-│   ├── xenonnt_dme_limit_rapidd_ff.py  # XENONnT DM-electron limit rescaled to the RAPIDD atomic responses
+│   ├── xenonnt_dme_limit_rapidd_ff.py  # XENONnT DM-electron limit rescaled to the RAPIDD atomic responses (same halo)
 │   └── damicm_dme_limit_rapidd.py      # DAMIC-M DM-electron limit rescaled to the RAPIDD silicon response
 └── tests/                  # pytest suite
     └── data/                # regression references, data extracted from arXiv:1912.08204

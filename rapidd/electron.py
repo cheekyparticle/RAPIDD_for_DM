@@ -52,6 +52,7 @@ from .core import (set_any_Ecoeff, set_w2_sign, w2_sign, read_atomic_responses, 
                    CRYSTAL_TARGETS, CRYSTAL_OPERATORS, CRYSTAL_DENSITY_OPERATORS, CRYSTAL_SPIN_OPERATORS,
                    CRYSTAL_Q_EDGE_AME, CRYSTAL_DE_EV, crystal_resp_dir, crystal_unsupported_coeffs,
                    difrate_electron_crystal, read_crystal_responses, crystal_responses_loaded)
+from .core import halo_path as core_halo_path
 from .stats import poisson_upper_limit
 
 _trapezoid = getattr(np, "trapezoid", None) or np.trapz  # numpy < 2 has only trapz
@@ -593,3 +594,127 @@ def electron_limits_vs_mass(experiment, masses, set_coefficients, rhoDM=PAPER_HA
         limits.append(electron_limit(sig, coupling=1.0, cl=cl))
     reset_coefficients()
     return np.array(limits)
+
+
+########################################################################################
+# Halo of the published DM-electron limits (heavy mediator, F_DM = 1)
+########################################################################################
+# Experiments whose published sigma_e limits MadDM rescales to the RAPIDD responses and to the halo of the card
+# (the same quantity as R_E of the DM-nucleon limits, rapidd.chiral_eft.experiment_counts):
+#     sigma_e^card(m) = sigma_e^RAPIDD(m) S(m; halo of the limit) / S(m; halo of the card),
+# with sigma_e^RAPIDD the limit rescaled to the RAPIDD responses at the halo of the collaboration (or the published
+# limit, for DarkSide-50, whose argon responses are those of RAPIDD) and S the heavy-mediator signal of RAPIDD in
+# the signal window of the experiment (dme_limit_signal).
+DME_LIMIT_EXPERIMENTS = ("XENONnT", "DAMIC-M", "DarkSide-50")
+# Halo table of the published limits (reference_halo='published' in dme_halo_ratio; rho = 0.3 GeV/cm^3 for all):
+# the three collaborations use the SHM with the conventions of arXiv:2105.00599 (v0 = 238, vesc = 544 km/s),
+# the default table core.halo_path:
+#   XENONnT S2-only (arXiv:2601.11296): wimprates with the astrophysical parameters of arXiv:2105.00599;
+#   DAMIC-M (arXiv:2503.14617): Maxwell-Boltzmann distribution with the parameters recommended in arXiv:2105.00599;
+#   DarkSide-50 (arXiv:2207.11968): Standard Halo Model, v_esc = 544 km/s, v_LSR = 238 km/s, rho = 0.3 GeV/cm^3.
+DME_REFERENCE_HALOS = {e: core_halo_path for e in DME_LIMIT_EXPERIMENTS}
+# Signal windows: XENONnT, E_ER = E_e + E_deexcitation in the region of interest [0.04, 0.7] keV (5 outer shells,
+# as examples/xenonnt_dme_limit_rapidd_ff.py); DAMIC-M, sum_{Q=2..4} eps_Q R_Q with the pattern efficiencies
+# (as examples/damicm_dme_limit_rapidd.py); DarkSide-50, the analysis window 4 - 170 e- of arXiv:2207.11968 (0.06 -
+# 21 keV_er), with the deposited energy E_er = E_e + E_b (all the argon shells) converted to the number of electrons
+# with the DarkSide-50 ionization response (ds50_mean_electrons) and its fluctuations (ds50_window_efficiency).
+# Near the end point of the spectrum the ratio depends on the threshold: a sharp cut at 0.06 keV would change it by
+# a factor 2-4 at 20-30 MeV, where DarkSide-50 is the strongest limit.
+XENONNT_DME_ROI = (0.04, 0.7)                  # keV
+# DarkSide-50 ionization response of electronic recoils (arXiv:2107.08087, Eq. 6 and Sec. IV: Thomas-Imel box model
+# with gamma = C_box/F, C_box = 9.2 V/cm, F = 200 V/cm, rho = 54.4 /keV, p0 = 0.11, p1 = 1.71; S2/g2 = N_i + 1) and
+# the Fano factor 0.10 of its 37Ar fit (Sec. III). It gives 4.0 e- at 0.06 keV and 168 e- at 21 keV, the edges of the
+# window of arXiv:2207.11968.
+DS50_IONIZATION = {'gamma': 9.2 / 200., 'rho': 54.4, 'p0': 0.11, 'p1': 1.71, 'fano': 0.10}
+DS50_DME_WINDOW = (4, 170)                     # electrons
+DAMICM_DME_EFFICIENCIES = {2: 0.38, 3: 0.65, 4: 0.79}
+_DME_SIGMA_REF = 1e-40                         # cm^2 (the ratios do not depend on it)
+_dme_atomic_read = set()                       # targets whose W_1 was read by dme_limit_signal
+
+
+def ds50_mean_electrons(E):
+    '''Mean number of electrons S2/g2 of an electronic recoil of energy E [keV] in DarkSide-50: 1 + N_i, N_i = (1/gamma
+    + p0 E^p1) ln(1 + gamma rho E) (arXiv:2107.08087, Eqs. 2, 6)'''
+    p = DS50_IONIZATION
+    E = np.maximum(np.asarray(E, dtype=float), 0.)
+    return 1. + (1. / p['gamma'] + p['p0'] * E**p['p1']) * np.log1p(p['gamma'] * p['rho'] * E)
+
+
+def ds50_window_efficiency(E):
+    '''Probability that an electronic recoil of energy E [keV] gives N_e- in the window DS50_DME_WINDOW of
+    arXiv:2207.11968: N_e- the nearest integer to a gaussian with the mean ds50_mean_electrons and variance fano x
+    (mean - 1) (fluctuations of the ionization electrons N_i)'''
+    from scipy.special import ndtr
+    mu = ds50_mean_electrons(E)
+    sig = np.sqrt(np.maximum(DS50_IONIZATION['fano'] * (mu - 1.), 1e-12))
+    lo, hi = DS50_DME_WINDOW
+    return ndtr((hi + 0.5 - mu) / sig) - ndtr((lo - 0.5 - mu) / sig)
+
+
+def _shifted_spectrum(x, E, dRdE, shift):
+    '''dR/dE' on the grid x [keV] of the energy E' = E + shift (linear interpolation, 0 outside the spectrum)'''
+    return np.interp(x, np.asarray(E) + shift, dRdE, left=0., right=0.)
+
+
+def dme_limit_signal(experiment, mDM, halo=None, m_e=M_ELECTRON):
+    '''
+    Heavy-mediator signal [events/kg/day] of RAPIDD (O_1 contact, sigma_e = 1e-40 cm^2, rho = 0.3 GeV/cm^3) in the
+    signal window of a published DM-electron limit (DME_LIMIT_EXPERIMENTS), with the halo table halo (the loaded
+    one if None, left loaded otherwise). The DM-electron coefficients set before the call are restored.
+    '''
+    from .core import Ce_LR_val, AR_BINDING_ENERGIES, XE_DEEXCITATION_ENERGIES
+    if experiment not in DME_LIMIT_EXPERIMENTS:
+        raise ValueError("experiment must be one of %s" % (DME_LIMIT_EXPERIMENTS,))
+    saved = [(Ce_val(op), Ce_LR_val(op)) for op in range(16)]
+    if halo is not None:
+        read_halo(halo)
+    try:
+        for op in range(16):
+            set_any_Ecoeff(0., op)
+            set_any_Ecoeff(0., op, interaction="long-range")
+        set_any_Ecoeff(coeff_from_sigma_e(_DME_SIGMA_REF, mDM, m_e), 1)
+        if experiment == "DAMIC-M":
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', CrystalTruncationWarning)
+                r = difrate_electron(0.3, mDM, m_e=m_e, target="Si")
+            RQ = difrate_dQ(r, Q_max=max(DAMICM_DME_EFFICIENCIES))['dRdQ']
+            return float(sum(eff * RQ[Q - 1] for Q, eff in DAMICM_DME_EFFICIENCIES.items()))
+        target = "Xe" if experiment == "XENONnT" else "Ar"
+        if target not in _dme_atomic_read:
+            read_atomic_responses(response_index=1, target=target)
+            _dme_atomic_read.add(target)
+        shells = XE_SHELLS_PAPER if target == "Xe" else None
+        r = difrate_electron(0.3, mDM, m_e=m_e, shells=shells, target=target)
+        names = ELECTRON_TARGET_SHELLS[target]
+        if target == "Xe":
+            x, shift, eff = np.geomspace(*XENONNT_DME_ROI, 400), XE_DEEXCITATION_ENERGIES, 1.
+        else:
+            x, shift = np.geomspace(1e-3, 25., 1200), AR_BINDING_ENERGIES
+            eff = ds50_window_efficiency(x)
+        tot = sum(_shifted_spectrum(x, r['E'], y, shift[names.index(s)] * 1e6) for s, y in r['dRdE_shell'].items())
+        return float(_trapezoid(tot * eff, x))
+    finally:
+        for op, (cs, cl) in enumerate(saved):
+            set_any_Ecoeff(cs, op)
+            set_any_Ecoeff(cl, op, interaction="long-range")
+
+
+def dme_halo_ratio(experiment, mDM, halo, reference_halo="published", m_e=M_ELECTRON):
+    '''
+    S(reference_halo) / S(halo) of dme_limit_signal: the factor that takes a DM-electron limit of experiment from
+    the halo of the collaboration (reference_halo = 'published': DME_REFERENCE_HALOS; or a halo table) to the halo
+    table halo (the halo of the model). 1 if the two tables are the same file; inf if the model has no signal in the
+    window (no sensitivity), nan if the reference has none. Leaves loaded the halo table halo.
+    '''
+    if reference_halo == "published":
+        reference_halo = DME_REFERENCE_HALOS[experiment]
+    if os.path.abspath(halo) == os.path.abspath(reference_halo):
+        read_halo(halo)
+        return 1.
+    s_ref = dme_limit_signal(experiment, mDM, reference_halo, m_e)
+    s = dme_limit_signal(experiment, mDM, halo, m_e)
+    if not s_ref > 0.:
+        return float('nan')
+    if not s > 0.:
+        return float('inf')
+    return s_ref / s
