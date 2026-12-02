@@ -123,8 +123,8 @@ def DDrate_save(card, alphaq, dmmass, output_path, targets=NUCLEAR_TARGET_NAMES,
     nuclear_model : "chiral_eft" or "nreft" (see above)
 
     With modulation it also writes dRdt_nucleon.dat, dRdE_modul_avg_nucleon.dat and, in
-    dRdE_nucleon.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_year
-    [events/kg/yr/keV], drde_<target>_avg [events/kg/day/keV] (and drde_<target>_bin).
+    dRdE_nucleon.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_avg
+    [events/kg/day/keV] (and drde_<target>_bin).
     '''
     from .alpha_map import c1_dirac_mdm, c4_dirac_mdm, chiral_couplings_mdm
     if nuclear_model not in NUCLEAR_MODELS:
@@ -242,8 +242,8 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         the targets, atoms and crystals, each integrated over its own energy grid),
         dRdE_modul_avg_electron.dat (atoms, spectra summed over the shells) and
         dRdE_modul_avg_electron_<crystal>.dat (on the grid of dRdE_electron_<crystal>.dat), and, in
-        dRdE_electron.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_year
-        [events/kg/yr/keV], drde_<target>_avg [events/kg/day/keV] and drde_<target>_bin.
+        dRdE_electron.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_avg
+        [events/kg/day/keV] and drde_<target>_bin.
     save_npz : also save all the arrays in dRdE_electron.npz
 
     Files: dRdE_electron.dat if an atom is a target (k [keV], E [keV], dR/dE [events/kg/day/keV] summed over

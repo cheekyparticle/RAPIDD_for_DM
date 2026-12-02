@@ -147,8 +147,8 @@ def _check_common_outputs(npz, names, day_bins, E, weights, static):
         b = npz['drde_%s_bin' % n]
         assert b.shape == (day_bins, len(E))
         np.testing.assert_allclose(npz['rate_%s_bin' % n], dt * (b @ weights), rtol=1e-12)
-        np.testing.assert_allclose(npz['drde_%s_year' % n], b.sum(axis=0) * dt, rtol=1e-12)
-        np.testing.assert_allclose(npz['drde_%s_avg' % n], npz['drde_%s_year' % n] / 365.24, rtol=1e-12)
+        np.testing.assert_allclose(npz['drde_%s_avg' % n], b.sum(axis=0) * dt / 365.24, rtol=1e-12)
+        assert 'drde_%s_year' % n not in npz.files
         # time average close to the spectrum with the annual-average halo
         tot_avg, tot_static = npz['drde_%s_avg' % n] @ weights, npz['drde_%s' % n] @ weights
         assert abs(tot_avg / tot_static - 1) < 0.01
@@ -181,7 +181,8 @@ def test_nuclear_modulation_physics(tmp_path):
     np.testing.assert_allclose(rt[:, 2:], np.c_[npz['rate_Xe_bin'], npz['rate_Ar_bin'], npz['rate_Ge_bin'], npz['rate_F_bin']],
                                rtol=1e-10)
     sp = np.loadtxt(tmp_path / "dRdE_modul_avg_nucleon.dat")
-    np.testing.assert_allclose(sp[:, 1], npz['drde_Xe_avg'], rtol=1e-10)
+    np.testing.assert_allclose(sp[:, 1:], np.c_[npz['drde_Xe_avg'], npz['drde_Ar_avg'], npz['drde_Ge_avg'], npz['drde_F_avg']],
+                               rtol=1e-10)
 
 
 def test_electron_modulation(tmp_path):
@@ -232,6 +233,6 @@ def test_save_rates_per_bin_false(tmp_path, target):
         npz, names = np.load(tmp_path / "dRdE_electron.npz"), ("Xe",)
     for n in names:
         assert 'drde_%s_bin' % n not in npz.files
-        for key in ('rate_%s_bin', 'drde_%s_year', 'drde_%s_avg'):
+        for key in ('rate_%s_bin', 'drde_%s_avg'):
             assert key % n in npz.files
     assert 't_bin' in npz.files and 'dt_bin' in npz.files

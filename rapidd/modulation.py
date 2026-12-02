@@ -103,12 +103,12 @@ def modulated_rates(spectrum_fn, halo_paths, dt, energy_weights, restore_halo=ha
     restore_halo : str or None
         Halo table read at the end (None: leave the last one loaded).
 
-    Returns a dict {name: dict(drde_bin, rate_bin, drde_year, drde_avg)} with
-      drde_bin  : dR/dE(t_i)                           [events/kg/day/keV]  (day_bins x n_E)
-      rate_bin  : R_i = dt int dR/dE(t_i) dE           [events/kg/dt]       (day_bins)
-      drde_year : sum_i dR/dE(t_i) dt                  [events/kg/yr/keV]
-      drde_avg  : drde_year / YEAR_DAYS (time average) [events/kg/day/keV], to be compared with
-                  the spectrum computed with the annual-average halo
+    Returns a dict {name: dict(drde_bin, rate_bin, drde_avg)} with
+      drde_bin : dR/dE(t_i)                           [events/kg/day/keV]  (day_bins x n_E)
+      rate_bin : R_i = dt int dR/dE(t_i) dE           [events/kg/dt]       (day_bins)
+      drde_avg : sum_i dR/dE(t_i) dt / YEAR_DAYS      [events/kg/day/keV], time average, to be
+                 compared with the spectrum computed with the annual-average halo (times YEAR_DAYS:
+                 spectrum integrated over the year)
     '''
     spectra = {}
     try:
@@ -123,9 +123,8 @@ def modulated_rates(spectrum_fn, halo_paths, dt, energy_weights, restore_halo=ha
     out = {}
     for name, s in spectra.items():
         drde_bin = np.array(s)
-        drde_year = drde_bin.sum(axis=0) * dt
         out[name] = dict(drde_bin=drde_bin, rate_bin=dt * (drde_bin @ w),
-                         drde_year=drde_year, drde_avg=drde_year / YEAR_DAYS)
+                         drde_avg=drde_bin.sum(axis=0) * dt / YEAR_DAYS)
     return out
 
 
@@ -141,11 +140,10 @@ def trapezoid_weights(E):
 
 def modulation_npz(res, times, dt, save_rates_per_bin=True):
     '''npz entries of the modulation: t_bin, dt_bin and, for each spectrum name,
-    rate_<name>_bin, drde_<name>_year, drde_<name>_avg (and drde_<name>_bin if save_rates_per_bin)'''
+    rate_<name>_bin, drde_<name>_avg (and drde_<name>_bin if save_rates_per_bin)'''
     npz = dict(t_bin=np.asarray(times), dt_bin=np.float64(dt))
     for name, r in res.items():
         npz['rate_%s_bin' % name] = r['rate_bin']
-        npz['drde_%s_year' % name] = r['drde_year']
         npz['drde_%s_avg' % name] = r['drde_avg']
         if save_rates_per_bin:
             npz['drde_%s_bin' % name] = r['drde_bin']
@@ -164,14 +162,12 @@ def write_modulation_files(res, names, times, dt, E, rate_path, spectrum_path):
     '''
     Text files of the modulation (same format for DM-nucleus and DM-electron):
       rate_path     : write_rate_file (not written if None)
-      spectrum_path : E [keV], drde_<name>_avg [events/kg/day/keV], drde_<name>_year [events/kg/yr/keV]
+      spectrum_path : E [keV], drde_<name>_avg [events/kg/day/keV] (time average)
     '''
     if rate_path is not None:
         write_rate_file(rate_path, times, dt, {n: res[n]['rate_bin'] for n in names}, names)
-    np.savetxt(spectrum_path, np.column_stack([E] + [res[n]['drde_avg'] for n in names] +
-                                              [res[n]['drde_year'] for n in names]),
-               fmt='%.10E', header="E [keV] " + " ".join("drde_%s_avg [events/kg/day/keV]" % n for n in names) + " " +
-                      " ".join("drde_%s_year [events/kg/yr/keV]" % n for n in names))
+    np.savetxt(spectrum_path, np.column_stack([E] + [res[n]['drde_avg'] for n in names]),
+               fmt='%.10E', header="E [keV] " + " ".join("drde_%s_avg [events/kg/day/keV]" % n for n in names))
 
 
 def modulation_spectra(spectrum_fn, energy_weights, table_dir, day_bins=12, verbose=False,
