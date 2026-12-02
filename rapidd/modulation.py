@@ -152,15 +152,22 @@ def modulation_npz(res, times, dt, save_rates_per_bin=True):
     return npz
 
 
+def write_rate_file(rate_path, times, dt, rates, names):
+    '''Rate per time bin: t_i [days since 22-03-2018], dt [days], R_<name> [events/kg/dt] for each
+    name, with rates[name] the rates in the time bins (rate_bin of modulated_rates)'''
+    np.savetxt(rate_path, np.column_stack([times, np.full(len(times), dt)] + [rates[n] for n in names]),
+               fmt='%.10E', header="t [days since 22-03-2018] dt [days] " +
+                      " ".join("R_%s [events/kg/dt]" % n for n in names))
+
+
 def write_modulation_files(res, names, times, dt, E, rate_path, spectrum_path):
     '''
     Text files of the modulation (same format for DM-nucleus and DM-electron):
-      rate_path     : t_i [days since 22-03-2018], dt [days], R_<name> [events/kg/dt] for each name
+      rate_path     : write_rate_file (not written if None)
       spectrum_path : E [keV], drde_<name>_avg [events/kg/day/keV], drde_<name>_year [events/kg/yr/keV]
     '''
-    np.savetxt(rate_path, np.column_stack([times, np.full(len(times), dt)] + [res[n]['rate_bin'] for n in names]),
-               fmt='%.10E', header="t [days since 22-03-2018] dt [days] " +
-                      " ".join("R_%s [events/kg/dt]" % n for n in names))
+    if rate_path is not None:
+        write_rate_file(rate_path, times, dt, {n: res[n]['rate_bin'] for n in names}, names)
     np.savetxt(spectrum_path, np.column_stack([E] + [res[n]['drde_avg'] for n in names] +
                                               [res[n]['drde_year'] for n in names]),
                fmt='%.10E', header="E [keV] " + " ".join("drde_%s_avg [events/kg/day/keV]" % n for n in names) + " " +
@@ -181,12 +188,13 @@ def modulation_spectra(spectrum_fn, energy_weights, table_dir, day_bins=12, verb
 
 def run_modulation(spectrum_fn, card, output_path, E, energy_weights, names, file_suffix,
                    modulation_halo_dir=None, day_bins=12, verbose=False, save_rates_per_bin=True,
-                   restore_halo=halo_path):
+                   restore_halo=halo_path, write_rates=True):
     '''
     Full modulation workflow shared by DDrate_save and DDrate_electron_save: modulation_spectra
     with the halo of the MadDM card (tables in output_path/halo_table_modulation if
-    modulation_halo_dir is None), text files rate_vs_time<file_suffix>.dat and
-    dRdE_modulation<file_suffix>.dat (write_modulation_files).
+    modulation_halo_dir is None), text files dRdt<file_suffix>.dat (if write_rates; otherwise
+    the caller writes the rates per time bin, e.g. of targets with different energy grids in one
+    file, with write_rate_file) and dRdE_modul_avg<file_suffix>.dat (write_modulation_files).
     Returns the npz entries (modulation_npz).
     '''
     if modulation_halo_dir is None:
@@ -194,6 +202,6 @@ def run_modulation(spectrum_fn, card, output_path, E, energy_weights, names, fil
     times, dt, res = modulation_spectra(spectrum_fn, energy_weights, modulation_halo_dir, day_bins=day_bins,
                                         verbose=verbose, restore_halo=restore_halo, **halo_pars_from_card(card))
     write_modulation_files(res, names, times, dt, E,
-                           os.path.join(output_path, 'rate_vs_time%s.dat' % file_suffix),
-                           os.path.join(output_path, 'dRdE_modulation%s.dat' % file_suffix))
+                           os.path.join(output_path, 'dRdt%s.dat' % file_suffix) if write_rates else None,
+                           os.path.join(output_path, 'dRdE_modul_avg%s.dat' % file_suffix))
     return modulation_npz(res, times, dt, save_rates_per_bin=save_rates_per_bin)

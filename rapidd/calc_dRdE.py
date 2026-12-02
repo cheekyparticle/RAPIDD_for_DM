@@ -122,7 +122,7 @@ def DDrate_save(card, alphaq, dmmass, output_path, targets=NUCLEAR_TARGET_NAMES,
         the SI and SD parts drde_<target>_SI, drde_<target>_SD)
     nuclear_model : "chiral_eft" or "nreft" (see above)
 
-    With modulation it also writes rate_vs_time_nucleon.dat, dRdE_modulation_nucleon.dat and, in
+    With modulation it also writes dRdt_nucleon.dat, dRdE_modul_avg_nucleon.dat and, in
     dRdE_nucleon.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_year
     [events/kg/yr/keV], drde_<target>_avg [events/kg/day/keV] (and drde_<target>_bin).
     '''
@@ -209,6 +209,16 @@ class CrystalTargetSkippedWarning(UserWarning):
     '''A crystal target is skipped because the couplings set need crystal responses that are not available'''
 
 
+def _save_electron_modulation_rates(output_path, npz, targets, modulation):
+    '''dRdt_electron.dat: rates per time bin of all the DM-electron targets (atoms and crystals share
+    the time bins), from the npz entries of run_modulation'''
+    if not modulation or not targets:
+        return
+    from .modulation import write_rate_file
+    write_rate_file(os.path.join(output_path, 'dRdt_electron.dat'), npz['t_bin'], npz['dt_bin'],
+                    {t: npz['rate_%s_bin' % t] for t in targets}, targets)
+
+
 def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, targets=("Xe",), halo_path=halo_path,
                          modulation=False, modulation_halo_dir=None, day_bins=12, verbose=False,
                          save_rates_per_bin=True, save_npz=False):
@@ -228,10 +238,12 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         crystal responses W_2 ... W_5 (rapidd.electron.check_crystal_couplings)
     halo_path : annual-average halo table (Earth velocity vector of March 9, Eq. 12 of arXiv:2105.00599)
     modulation, modulation_halo_dir, day_bins, verbose, save_rates_per_bin : annual modulation,
-        as in DDrate_save. With modulation it also writes rate_vs_time_electron.dat and
-        dRdE_modulation_electron.dat (and, in dRdE_electron.npz, t_bin, dt_bin, rate_<target>_bin
-        [events/kg/dt], drde_<target>_year [events/kg/yr/keV], drde_<target>_avg [events/kg/day/keV]
-        and drde_<target>_bin), for the spectra summed over the shells.
+        as in DDrate_save. With modulation it also writes dRdt_electron.dat (rate per time bin of all
+        the targets, atoms and crystals, each integrated over its own energy grid),
+        dRdE_modul_avg_electron.dat (atoms, spectra summed over the shells) and
+        dRdE_modul_avg_electron_<crystal>.dat (on the grid of dRdE_electron_<crystal>.dat), and, in
+        dRdE_electron.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_year
+        [events/kg/yr/keV], drde_<target>_avg [events/kg/day/keV] and drde_<target>_bin.
     save_npz : also save all the arrays in dRdE_electron.npz
 
     Files: dRdE_electron.dat if an atom is a target (k [keV], E [keV], dR/dE [events/kg/day/keV] summed over
@@ -295,8 +307,9 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
             npz.update(run_modulation(crystal_fn, card, output_path, r['E'], np.full(r['E'].size, r['E'][1] - r['E'][0]),
                                       (t,), "_electron_" + t, modulation_halo_dir=modulation_halo_dir,
                                       day_bins=day_bins, verbose=verbose, save_rates_per_bin=save_rates_per_bin,
-                                      restore_halo=halo_path))
+                                      restore_halo=halo_path, write_rates=False))
     if not names:
+        _save_electron_modulation_rates(output_path, npz, [t for t in selected if t in crystals], modulation)
         if save_npz:
             np.savez(os.path.join(output_path, 'dRdE_electron.npz'), **npz)
         return result
@@ -357,7 +370,9 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         npz.update(run_modulation(spectrum_fn, card, output_path, E_keV, np.diff(E)*1e6, names,
                                   "_electron", modulation_halo_dir=modulation_halo_dir, day_bins=day_bins,
                                   verbose=verbose, save_rates_per_bin=save_rates_per_bin,
-                                  restore_halo=halo_path))
+                                  restore_halo=halo_path, write_rates=False))
+    _save_electron_modulation_rates(output_path, npz, [t for t in selected if t in names or t in crystals],
+                                    modulation)
 
     if save_npz:
         np.savez(os.path.join(output_path, 'dRdE_electron.npz'), **npz)

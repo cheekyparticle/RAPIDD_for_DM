@@ -176,11 +176,11 @@ def test_nuclear_modulation_physics(tmp_path):
     amp, phase = fit(npz['rate_Xe_bin'])
     assert 70. + 365.24 / 2 < phase < 76. + 365.24 / 2 and amp < 0.05
     # files
-    rt = np.loadtxt(tmp_path / "rate_vs_time_nucleon.dat")
+    rt = np.loadtxt(tmp_path / "dRdt_nucleon.dat")
     np.testing.assert_allclose(rt[:, 0], t, rtol=1e-10)
     np.testing.assert_allclose(rt[:, 2:], np.c_[npz['rate_Xe_bin'], npz['rate_Ar_bin'], npz['rate_Ge_bin'], npz['rate_F_bin']],
                                rtol=1e-10)
-    sp = np.loadtxt(tmp_path / "dRdE_modulation_nucleon.dat")
+    sp = np.loadtxt(tmp_path / "dRdE_modul_avg_nucleon.dat")
     np.testing.assert_allclose(sp[:, 1], npz['drde_Xe_avg'], rtol=1e-10)
 
 
@@ -192,9 +192,32 @@ def test_electron_modulation(tmp_path):
     E = npz['E_keV']
     k, Eg, _ = rapidd.difrate_electron_dEr_all(0.3, 0.1, 0.5, M_E)
     _check_common_outputs(npz, ("Xe", "Ar"), day_bins, E, np.diff(Eg) * 1e6, None)
-    rt = np.loadtxt(tmp_path / "rate_vs_time_electron.dat")
+    rt = np.loadtxt(tmp_path / "dRdt_electron.dat")
     np.testing.assert_allclose(rt[:, 2:], np.c_[npz['rate_Xe_bin'], npz['rate_Ar_bin']], rtol=1e-10)
-    assert os.path.isfile(tmp_path / "dRdE_modulation_electron.dat")
+    assert os.path.isfile(tmp_path / "dRdE_modul_avg_electron.dat")
+
+
+def test_electron_modulation_crystal(tmp_path):
+    '''Atoms and silicon share the time bins: one dRdt_electron.dat with R_Xe and R_Si (each on its own
+    energy grid), while the spectra stay in dRdE_modul_avg_electron.dat and dRdE_modul_avg_electron_Si.dat'''
+    day_bins = 2
+    for d, targets in (("xesi", ("Xe", "Si")), ("si", ("Si",))):
+        (tmp_path / d).mkdir()
+        DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / d), targets=targets,
+                             modulation=True, day_bins=day_bins, save_npz=True)
+    files = os.listdir(tmp_path / "xesi")
+    assert {"dRdt_electron.dat", "dRdE_modul_avg_electron.dat", "dRdE_modul_avg_electron_Si.dat"} <= set(files)
+    assert "dRdt_electron_Si.dat" not in files
+    npz = np.load(tmp_path / "xesi" / "dRdE_electron.npz")
+    rt = np.loadtxt(tmp_path / "xesi" / "dRdt_electron.dat")
+    with open(tmp_path / "xesi" / "dRdt_electron.dat") as f:
+        assert f.readline().split()[1::2][-2:] == ["R_Xe", "R_Si"]
+    np.testing.assert_allclose(rt[:, 0], npz['t_bin'], rtol=1e-10)
+    np.testing.assert_allclose(rt[:, 2:], np.c_[npz['rate_Xe_bin'], npz['rate_Si_bin']], rtol=1e-10)
+    # silicon only: same R_Si column
+    si = np.loadtxt(tmp_path / "si" / "dRdt_electron.dat")
+    assert si.shape == (day_bins, 3) and "dRdE_modul_avg_electron_Si.dat" in os.listdir(tmp_path / "si")
+    np.testing.assert_allclose(si[:, 2], rt[:, 3], rtol=1e-10)
 
 
 @pytest.mark.parametrize("target", ("nucleus", "electron"))
