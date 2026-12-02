@@ -55,8 +55,6 @@ from .core import (set_any_Ecoeff, set_w2_sign, w2_sign, read_atomic_responses, 
 from .core import halo_path as core_halo_path
 from .stats import poisson_upper_limit
 
-_trapezoid = getattr(np, "trapezoid", None) or np.trapz  # numpy < 2 has only trapz
-
 ALPHA_EM = 7.2973525643e-3                   # fine-structure constant (CODATA 2022)
 E_CHARGE = np.sqrt(4. * np.pi * ALPHA_EM)    # electron charge (natural units)
 GEV2_TO_CM2 = 3.893793721e+8 * 1.e-36        # (hbar c)^2: GeV^-2 -> cm^2, as in phys_consts.h
@@ -390,8 +388,8 @@ def total_rate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELEC
     if rate is None:
         rate = difrate_electron(rhoDM, mDM, jchi=jchi, shells=shells, resp=resp, m_e=m_e, target=target)
     if rate.get('target') in CRYSTAL_TARGETS:  # linear Delta E grid: trapezoidal rule in Delta E
-        return float(_trapezoid(rate['dRdE'], rate['E']))
-    return float(_trapezoid(rate['dRdlnE'], np.log(rate['E'])))
+        return float(np.trapezoid(rate['dRdE'], rate['E']))
+    return float(np.trapezoid(rate['dRdlnE'], np.log(rate['E'])))
 
 
 def electron_signal(experiment, rhoDM=None, mDM=None, jchi=0.5, shells=None, m_e=M_ELECTRON, rate=None):
@@ -692,7 +690,7 @@ def dme_limit_signal(experiment, mDM, halo=None, m_e=M_ELECTRON):
             x, shift = np.geomspace(1e-3, 25., 1200), AR_BINDING_ENERGIES
             eff = ds50_window_efficiency(x)
         tot = sum(_shifted_spectrum(x, r['E'], y, shift[names.index(s)] * 1e6) for s, y in r['dRdE_shell'].items())
-        return float(_trapezoid(tot * eff, x))
+        return float(np.trapezoid(tot * eff, x))
     finally:
         for op, (cs, cl) in enumerate(saved):
             set_any_Ecoeff(cs, op)

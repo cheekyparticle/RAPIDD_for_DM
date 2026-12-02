@@ -143,8 +143,7 @@ def test_shell_selection(paper_halo):
     assert set(r_5['dRdE_shell']) == set(rapidd.XE_SHELLS_PAPER)
     np.testing.assert_allclose(r_5['dRdlnE'], r_5['E'] * r_5['dRdE'])
     tot = rapidd.total_rate_electron(0.4, 0.1, shells=rapidd.XE_SHELLS_PAPER)
-    np.testing.assert_allclose(tot, np.trapezoid(r_5['dRdlnE'], np.log(r_5['E'])) if hasattr(np, "trapezoid")
-                               else np.trapz(r_5['dRdlnE'], np.log(r_5['E'])), rtol=1e-12)
+    np.testing.assert_allclose(tot, np.trapezoid(r_5['dRdlnE'], np.log(r_5['E'])), rtol=1e-12)
     with pytest.raises(ValueError):
         rapidd.difrate_electron(0.4, 0.1, shells=["6s"])
     with pytest.raises(ValueError):

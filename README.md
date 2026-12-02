@@ -61,7 +61,7 @@ Before installing, make sure the following are available on your system:
 | CMake (≥ 3.10)| Builds the RAPIDD C library                |
 | GSL           | Numerical routines used by the C library   |
 | pkg-config    | Used by CMake to locate GSL                |
-| Python (≥ 3.8)| Runs the Python interface                  |
+| Python (≥ 3.9)| Runs the Python interface                  |
 | pip           | Installs the Python package                |
 
 On Debian/Ubuntu these can be installed with:
@@ -76,7 +76,7 @@ On macOS, using Homebrew:
 brew install cmake gsl pkg-config
 ```
 
-The Python dependencies (`numpy`, `scipy`) are installed automatically by `pip` in the step below.
+The Python dependencies (`numpy` ≥ 2.0, `scipy` ≥ 1.13) are installed automatically by `pip` in the step below.
 
 ## Installation
 

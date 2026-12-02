@@ -7,7 +7,7 @@ name = "rapidd"
 version = "0.1.0"
 description = "RAPIDD: a tool for computing dark matter direct detection rates and limits"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 license = { text = "Unspecified" }
 authors = [
     { name = "D. G. Cerdeno", email = "davidg.cerdeno@gmail.com" },
@@ -27,13 +27,13 @@ classifiers = [
 ]
 
 dependencies = [
-    "numpy",
-    "scipy",
+    "numpy>=2.0",
+    "scipy>=1.13",
     "cmake>=3.10",
 ]
 
 [project.optional-dependencies]
-test = ["matplotlib"]
+test = ["matplotlib>=3.8.4"]
 
 [project.urls]
 Repository = "https://github.com/cheekyparticle/RAPIDD_for_DM"
