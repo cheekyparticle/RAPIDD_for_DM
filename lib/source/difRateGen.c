@@ -1056,41 +1056,29 @@ int xenon10_bins(int *bins_out){
 	return N_BINS_XENON10 + 1;
 }
 
-int difrate_dS2_Xenon10(const double *E, const double *rate_shell, const char *exp_dir,
-						double *S2_out, double *dRdS2_out, double *dRdS2_shell_out, double *signal_out, int *n_obs_out){
-	/*XENON10 S2 spectrum from the per-shell dR/dE (arXiv:1703.00910): binomial number of
-	electrons from n_1 = floor(E/W) primary plus n_2 secondary quanta, gaussian S2 per
-	electron, trigger efficiency (exp_dir/Xenon10/Xenon10_TriggerEfficiency.txt), flat
-	efficiency and exposure. As in the legacy Fortran, S2 = 1 is left without efficiency
-	and exposure, and the shells with zero rate are skipped. dR/dE is integrated over E in
-	each bin of n_1 (see below).
+int difrate_dne_Xenon10(const double *E, const double *rate_shell, double *ne_out, double *dRdne_out,
+						double *dRdne_shell_out){
+	/*Rate in Xenon versus the number n_e = 1 ... N_ELECTR_MAX_XENON10 of electrons, as in the XENON10
+	analysis (arXiv:1703.00910), before the S2 response: the primary electron plus a binomial number
+	of electrons from n_1 = floor(E/W) primary and n_2 secondary quanta, with probability f_e.
+	dR/dE is integrated over E in each bin of n_1 (see below). The shells with zero rate are skipped
+	(zero in dRdne_shell_out).
 	Parameters:
 	- E: outgoing electron energies in GeV [GRIDSIZE_K+1]
 	- rate_shell: dR/dE in events/(kg day GeV) [N_SHELL_XE*GRIDSIZE_K]
-	- exp_dir: path of RAPIDD_for_DM/lib/experiments
-	- S2_out: S2 values [S2_MAX_XENON10]
-	- dRdS2_out: dN/dS2 in events summed over the shells [S2_MAX_XENON10]
-	- dRdS2_shell_out: per-shell dN/dS2 [N_SHELL_XE*S2_MAX_XENON10] (can be NULL)
-	- signal_out: events in the 7 S2 bins; n_obs_out: observed events in the 7 S2 bins
-	Output: number of S2 values, or -1 on error.*/
+	- ne_out: n_e [N_ELECTR_MAX_XENON10]
+	- dRdne_out: dR/dn_e in events/(kg day) summed over the shells [N_ELECTR_MAX_XENON10]
+	- dRdne_shell_out: per-shell dR/dn_e [N_SHELL_XE*N_ELECTR_MAX_XENON10] (can be NULL)
+	Output: number of n_e values, or -1 on error.*/
 	const double W = 13.8e-9;               // mean energy to produce a quantum (GeV)
 	const double f_e = 1. / 1.2;            // fraction of quanta observed as electrons
-	const int g2 = 27;                      // secondary scintillation gain factor
-	const double sigma_S2 = 6.7;
-	const double exposure = 15.;            // kg day
-	const double flat_efficiency = 0.92;
-	double trigger_eff[S2_MAX_XENON10];
-	char path[1024];
-	snprintf(path, sizeof(path), "%s/Xenon10/Xenon10_TriggerEfficiency.txt", exp_dir);
-	if (read_column(path, trigger_eff, S2_MAX_XENON10) != 0) return -1;
-
-	int S2, ne, iE, s, i;
-	for (S2 = 1; S2 <= S2_MAX_XENON10; S2++) {
-		S2_out[S2 - 1] = S2;
-		dRdS2_out[S2 - 1] = 0.;
+	int ne, iE, s, i;
+	for (ne = 1; ne <= N_ELECTR_MAX_XENON10; ne++) {
+		ne_out[ne - 1] = ne;
+		dRdne_out[ne - 1] = 0.;
 	}
-	if (dRdS2_shell_out != NULL) {
-		for (i = 0; i < N_SHELL_XE * S2_MAX_XENON10; i++) dRdS2_shell_out[i] = 0.;
+	if (dRdne_shell_out != NULL) {
+		for (i = 0; i < N_SHELL_XE * N_ELECTR_MAX_XENON10; i++) dRdne_shell_out[i] = 0.;
 	}
 
 	/* rate integrated in each bin of n_1 = floor(E/W), for E in [E[0], E[GRIDSIZE_K-1]], with
@@ -1121,6 +1109,7 @@ int difrate_dS2_Xenon10(const double *E, const double *rate_shell, const char *e
 			}
 		}
 
+		// n_e = 1 (primary electron) + binomial(n_1 + n_2, f_e)
 		double dRdne[N_ELECTR_MAX_XENON10 + 1];
 		for (ne = 1; ne <= N_ELECTR_MAX_XENON10; ne++) dRdne[ne] = 0.;
 		for (n1 = 0; n1 <= n1_max; n1++) {
@@ -1128,18 +1117,66 @@ int difrate_dS2_Xenon10(const double *E, const double *rate_shell, const char *e
 			binomial_probs(n1 + shell_n_secondary(s), f_e, N_ELECTR_MAX_XENON10 - 1, binom);
 			for (ne = 1; ne <= N_ELECTR_MAX_XENON10; ne++) dRdne[ne] += R_n1[n1] * binom[ne - 1];
 		}
+		for (ne = 1; ne <= N_ELECTR_MAX_XENON10; ne++) {
+			if (dRdne_shell_out != NULL) dRdne_shell_out[s * N_ELECTR_MAX_XENON10 + ne - 1] = dRdne[ne];
+			dRdne_out[ne - 1] += dRdne[ne];
+		}
+	}
+	free(R_n1);
+	return N_ELECTR_MAX_XENON10;
+}
 
+int difrate_dS2_Xenon10(const double *E, const double *rate_shell, const char *exp_dir,
+						double *S2_out, double *dRdS2_out, double *dRdS2_shell_out, double *signal_out, int *n_obs_out){
+	/*XENON10 S2 spectrum from the per-shell dR/dE (arXiv:1703.00910): number of electrons from
+	difrate_dne_Xenon10, gaussian S2 per electron, trigger efficiency
+	(exp_dir/Xenon10/Xenon10_TriggerEfficiency.txt), flat efficiency and exposure. As in the
+	legacy Fortran, S2 = 1 is left without efficiency and exposure.
+	Parameters:
+	- E: outgoing electron energies in GeV [GRIDSIZE_K+1]
+	- rate_shell: dR/dE in events/(kg day GeV) [N_SHELL_XE*GRIDSIZE_K]
+	- exp_dir: path of RAPIDD_for_DM/lib/experiments
+	- S2_out: S2 values [S2_MAX_XENON10]
+	- dRdS2_out: dN/dS2 in events summed over the shells [S2_MAX_XENON10]
+	- dRdS2_shell_out: per-shell dN/dS2 [N_SHELL_XE*S2_MAX_XENON10] (can be NULL)
+	- signal_out: events in the 7 S2 bins; n_obs_out: observed events in the 7 S2 bins
+	Output: number of S2 values, or -1 on error.*/
+	const int g2 = 27;                      // secondary scintillation gain factor
+	const double sigma_S2 = 6.7;
+	const double exposure = 15.;            // kg day
+	const double flat_efficiency = 0.92;
+	double trigger_eff[S2_MAX_XENON10];
+	char path[1024];
+	snprintf(path, sizeof(path), "%s/Xenon10/Xenon10_TriggerEfficiency.txt", exp_dir);
+	if (read_column(path, trigger_eff, S2_MAX_XENON10) != 0) return -1;
+
+	double ne_val[N_ELECTR_MAX_XENON10], dRdne_tot[N_ELECTR_MAX_XENON10];
+	double dRdne_shell[N_SHELL_XE * N_ELECTR_MAX_XENON10];
+	if (difrate_dne_Xenon10(E, rate_shell, ne_val, dRdne_tot, dRdne_shell) < 0) return -1;
+
+	int S2, ne, s, i;
+	for (S2 = 1; S2 <= S2_MAX_XENON10; S2++) {
+		S2_out[S2 - 1] = S2;
+		dRdS2_out[S2 - 1] = 0.;
+	}
+	if (dRdS2_shell_out != NULL) {
+		for (i = 0; i < N_SHELL_XE * S2_MAX_XENON10; i++) dRdS2_shell_out[i] = 0.;
+	}
+	for (s = 0; s < N_SHELL_XE; s++) {
+		const double *dRdne = &dRdne_shell[s * N_ELECTR_MAX_XENON10];
+		int nonzero = 0;
+		for (ne = 0; ne < N_ELECTR_MAX_XENON10; ne++) nonzero |= (dRdne[ne] != 0.);
+		if (!nonzero) continue;
 		for (S2 = 1; S2 <= S2_MAX_XENON10; S2++) {
 			double dRdS2 = 0.;
 			for (ne = 1; ne <= N_ELECTR_MAX_XENON10; ne++) {
-				dRdS2 += dRdne[ne] * gauss_prob(S2, ne * g2, sqrt((double)ne) * sigma_S2);
+				dRdS2 += dRdne[ne - 1] * gauss_prob(S2, ne * g2, sqrt((double)ne) * sigma_S2);
 			}
 			if (S2 >= 2) dRdS2 *= exposure * trigger_eff[S2 - 2] * flat_efficiency;
 			if (dRdS2_shell_out != NULL) dRdS2_shell_out[s * S2_MAX_XENON10 + S2 - 1] = dRdS2;
 			dRdS2_out[S2 - 1] += dRdS2;
 		}
 	}
-	free(R_n1);
 
 	for (i = 0; i < N_BINS_XENON10; i++) {
 		signal_out[i] = 0.;

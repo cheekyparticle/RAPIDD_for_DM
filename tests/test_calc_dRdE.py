@@ -58,7 +58,7 @@ def test_electron_targets(tmp_path):
     DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "xear"), targets=["ar", "xe"],
                          halo_path=rapidd.halo_path)
     assert sorted(os.listdir(tmp_path / "xe")) == ["dRdE_electron.dat", "dRdS2_electron_XENON10.dat",
-                                                   "dRdS2_electron_XENON1T.dat", "signal_e_recoil.dat"]
+                                                   "dRdS2_electron_XENON1T.dat", "dRdne_electron_XENON10.dat"]
     assert sorted(os.listdir(tmp_path / "ar")) == ["dRdE_electron.dat"]
     assert "Xenon10_signal" in res_xe and "Xenon10_signal" not in res_ar and "Xenon1T_signal" not in res_ar
     assert res_ar["sigma_e"] == res_xe["sigma_e"]

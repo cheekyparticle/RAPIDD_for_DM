@@ -6,3 +6,4 @@ Xenon1T_bkg np.float64(3.560164460077108)
 Xenon1T_obs 14
 Xenon1T_signal np.float64(0.051930532712918406)
 sigma_e 2.854129577463112e-42
+skipped_targets {}

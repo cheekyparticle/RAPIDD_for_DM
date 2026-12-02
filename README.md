@@ -181,6 +181,7 @@ limit = rapidd.electron_limit(signal, coupling=1e-5)     # 90% CL on g/Lambda
 | `difrate_electron`, `total_rate_electron` | spectra (total, per shell, per term $R_j W_j$) and total rate; `target="Xe"` (default), `"Ar"` or `"Si"` |
 | `QMaxTruncationWarning`, `qmax_lost_fraction`, `QMAX_LOST_FRACTION` | truncation of the $q$ integral at 1 MeV for heavy DM |
 | `electron_signal`, `difrate_dS2` | XENON10 / XENON1T S2 spectra and signals |
+| `difrate_dne_Xenon10` | rate in Xenon versus the number of electrons $n_e$ (XENON10 ionization model, before the S2 response) |
 | `set_dark_photon_coeff`, `set_any_E_EFT_coeff`, `electron_model_coeffs` | dark photon (from $\bar\sigma_e$), anapole, magnetic and electric dipole ($g_e = 2$) |
 | `sigma_e_from_coeff`, `coeff_from_sigma_e` | reference cross section $\bar\sigma_e = \mu^2 c^2/(16\pi m_\chi^2 m_e^2)$ |
 | `electron_limit`, `electron_limits_vs_mass` | 90% CL limits (XENON10: strongest bin; XENON1T: ROI with background) |
@@ -217,7 +218,7 @@ rapidd.calc_halo('Lisanti.dat', profile='Lisanti', k_lisanti=1.5)
 rapidd.dme_halo_ratio("XENONnT", 0.1, 'Lisanti.dat')     # 1.23: the limit is 23% weaker for this halo
 ```
 
-MadDM only uses the SI/SD path ($c_1^s$, $c_4^s$ at $q = 0$) through `rapidd.calc_dRdE.DDrate_electron_save` (targets `Xe`, `Ar`, `Si`; for silicon `dRdE_electron_Si.dat` and `dRdQ_electron_Si.dat`). The comparisons with arXiv:1912.08204 and with the XENON1T and XENONnT data releases are in `examples/checks_ER_rates.ipynb` and in the tests.
+MadDM only uses the SI/SD path ($c_1^s$, $c_4^s$ at $q = 0$) through `rapidd.calc_dRdE.DDrate_electron_save` (targets `Xe`, `Ar`, `Si`; for Xenon `dRdne_electron_XENON10.dat`, `dRdS2_electron_XENON10.dat` and `dRdS2_electron_XENON1T.dat`; for silicon `dRdE_electron_Si.dat` and `dRdQ_electron_Si.dat`). The comparisons with arXiv:1912.08204 and with the XENON1T and XENONnT data releases are in `examples/checks_ER_rates.ipynb` and in the tests.
 
 ## Tests
 

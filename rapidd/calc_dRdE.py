@@ -180,34 +180,6 @@ def DDrate_save(card, alphaq, dmmass, output_path, targets=NUCLEAR_TARGET_NAMES,
 # DM-electron scattering
 ########################################################################################
 
-def _f77(*items):
-    '''Format a record like the gfortran list-directed write (write(unit,*) ...), so that
-    the DM-electron output files keep the format of the legacy MadDM Fortran.'''
-    out = ' '
-    first = True
-    for it in items:
-        if isinstance(it, str):
-            out += it
-        else:
-            if not first:
-                out += ' '
-            if isinstance(it, (int, np.integer)):
-                out += '%11d' % it
-            else:
-                x = float(it)
-                ax = abs(x)
-                if x == 0.0:
-                    out += '%20s     ' % '0.0000000000000000'
-                elif 0.1 <= ax < 1e16:
-                    ndig = len('%d' % int(ax)) if ax >= 1 else 0
-                    out += '%20s     ' % ('%.*f' % (17 - ndig, x))
-                else:
-                    mant, exp = ('%.16E' % x).split('E')
-                    out += '%25s' % ('%sE%s%03d' % (mant, exp[0], abs(int(exp))))
-        first = False
-    return out + '\n'
-
-
 def _electron_rates(rhoDM, dmmass, jchi, m_e, target="Xe"):
     from .core import difrate_electron_dEr_all
     return difrate_electron_dEr_all(rhoDM, dmmass, jchi, m_e, target=target)
@@ -266,15 +238,16 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
     the shells for each atom, then per shell for each atom); for silicon, dRdE_electron_Si.dat (deposited energy
     Delta E [keV], dR/dDelta E [events/kg/day/keV], on its own grid 0.1 ... 50 eV) and dRdQ_electron_Si.dat
     (number Q = 1 ... CRYSTAL_Q_MAX of electron-hole pairs, dR/dQ [events/kg/day], Ramanathan-Kurinsky
-    100 K); if Xenon is a target, dRdS2_electron_XENON10.dat
-    (S2, dN/dS2 [events] and its shell contributions), dRdS2_electron_XENON1T.dat (S2, dN/dS2 [events])
-    and signal_e_recoil.dat (signal per XENON10 S2 bin).
+    100 K); if Xenon is a target, dRdne_electron_XENON10.dat (number of electrons n_e, dR/dn_e
+    [events/kg/day] and its shell contributions, the XENON10 ionization model before the S2 response),
+    dRdS2_electron_XENON10.dat (S2, dN/dS2 [events] and its shell contributions) and
+    dRdS2_electron_XENON1T.dat (S2, dN/dS2 [events]).
 
     Returns a dict with DM_response, sigma_e, skipped_targets (target -> reason), if Xenon is a target,
     Xenon10_bins, Xenon10_signal, Xenon10_obs, Xenon1T_signal, Xenon1T_bkg, Xenon1T_obs and, for silicon,
     dRdQ_Si (rates per e-h pair, Q = 1 ... CRYSTAL_Q_MAX) (DM_response = -1 if the DM spin is not implemented).
     '''
-    from .core import read_atomic_responses, difrate_dS2, xenon10_bins, ELECTRON_TARGET_SHELLS, XE_SHELLS
+    from .core import read_atomic_responses, difrate_dS2, difrate_dne_Xenon10, xenon10_bins, ELECTRON_TARGET_SHELLS, XE_SHELLS
     from .alpha_map import jchi_from_dm_spin
     from .electron import difrate_electron, difrate_dQ, check_crystal_couplings, UnsupportedCrystalCouplingError
 
@@ -347,6 +320,7 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
                       " ".join("drde_%s_%s" % (t, s) for t in names for s in ELECTRON_TARGET_SHELLS[t]))
 
     if "Xe" in names:
+        dne = difrate_dne_Xenon10(E, rate_shell["Xe"])
         x10 = difrate_dS2("Xenon10", E, rate_shell["Xe"], dmmass)
         x1t = difrate_dS2("Xenon1T", E, rate_shell["Xe"], dmmass)
         bins = xenon10_bins()
@@ -358,10 +332,10 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         result['Xenon1T_bkg'] = x1t['n_bkg']
         result['Xenon1T_obs'] = x1t['n_obs']
 
-        with open(os.path.join(output_path, 'signal_e_recoil.dat'), 'w') as f:
-            f.write(_f77('Xenon10_bins', *[int(b) for b in bins]))
-            f.write(_f77('Xenon10_signal', *x10['signal']))
-
+        np.savetxt(os.path.join(output_path, 'dRdne_electron_XENON10.dat'),
+                   np.column_stack([dne['ne'], dne['dRdne'], dne['dRdne_shell'].T]),
+                   fmt=['%d'] + [TXT_FMT]*(1 + len(XE_SHELLS)),
+                   header="ne dR/dne [events/kg/day] " + " ".join("dR/dne_%s" % s for s in XE_SHELLS))
         np.savetxt(os.path.join(output_path, 'dRdS2_electron_XENON10.dat'),
                    np.column_stack([x10['S2'], x10['dRdS2'], x10['dRdS2_shell'].T]),
                    fmt=['%d'] + [TXT_FMT]*(1 + len(XE_SHELLS)),
@@ -369,7 +343,8 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         np.savetxt(os.path.join(output_path, 'dRdS2_electron_XENON1T.dat'),
                    np.column_stack([x1t['S2'], x1t['dRdS2']]), fmt=TXT_FMT, header="S2 dN/dS2 [events]")
 
-        npz.update(S2_XENON10=x10['S2'], dRdS2_XENON10=x10['dRdS2'], dRdS2_shell_XENON10=x10['dRdS2_shell'],
+        npz.update(ne_XENON10=dne['ne'], dRdne_XENON10=dne['dRdne'], dRdne_shell_XENON10=dne['dRdne_shell'],
+                   S2_XENON10=x10['S2'], dRdS2_XENON10=x10['dRdS2'], dRdS2_shell_XENON10=x10['dRdS2_shell'],
                    S2_XENON1T=x1t['S2'], dRdS2_XENON1T=x1t['dRdS2'])
 
     if modulation:

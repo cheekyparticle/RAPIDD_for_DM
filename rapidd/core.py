@@ -675,6 +675,7 @@ def er_energy_convention():
     v = _crapidd.er_energy_convention_value()
     return {i: k for k, i in ER_ENERGY_CONVENTIONS.items()}[v]
 S2_MAX_XENON10 = 203
+N_ELECTR_MAX_XENON10 = 90
 N_BINS_XENON10 = 7
 S2_BIN_MAX_XENON1T = 63
 N_ATOMIC_RESP = 4
@@ -918,6 +919,26 @@ def xenon10_bins():
     bins = np.zeros(N_BINS_XENON10 + 1, dtype=np.int32)
     _xenon10_bins(bins.ctypes.data_as(_int_p))
     return bins
+
+_difrate_dne_Xenon10 = _crapidd.difrate_dne_Xenon10
+_difrate_dne_Xenon10.argtypes = [_dbl_p, _dbl_p, _dbl_p, _dbl_p, _dbl_p]
+_difrate_dne_Xenon10.restype = ctypes.c_int
+
+def difrate_dne_Xenon10(E, rate_shell):
+    '''Rate in Xenon versus the number of electrons n_e = 1 ... N_ELECTR_MAX_XENON10, as in the XENON10
+    analysis (arXiv:1703.00910) before the S2 response, given the grids E and the per-shell dR/dE
+    from difrate_electron_dEr_all. Returns a dict with ne, dRdne [events/kg/day] summed over the
+    shells and dRdne_shell [N_SHELL_XE, N_ELECTR_MAX_XENON10].'''
+    E = np.ascontiguousarray(E, dtype=np.float64)
+    rate_shell = np.ascontiguousarray(rate_shell, dtype=np.float64).ravel()
+    ne = np.zeros(N_ELECTR_MAX_XENON10)
+    dRdne = np.zeros(N_ELECTR_MAX_XENON10)
+    shell = np.zeros(N_SHELL_XE * N_ELECTR_MAX_XENON10)
+    n = _difrate_dne_Xenon10(E.ctypes.data_as(_dbl_p), rate_shell.ctypes.data_as(_dbl_p), ne.ctypes.data_as(_dbl_p),
+                             dRdne.ctypes.data_as(_dbl_p), shell.ctypes.data_as(_dbl_p))
+    if n < 0:
+        raise RuntimeError("difrate_dne_Xenon10 failed")
+    return {'ne': ne.astype(int), 'dRdne': dRdne, 'dRdne_shell': shell.reshape(N_SHELL_XE, N_ELECTR_MAX_XENON10)}
 
 _difrate_dS2 = _crapidd.difrate_dS2
 _difrate_dS2.argtypes = [ctypes.c_char_p, _dbl_p, _dbl_p, ctypes.c_double, ctypes.c_char_p,

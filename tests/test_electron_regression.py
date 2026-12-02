@@ -86,19 +86,16 @@ def xenon1t_fold(E, rate_shell, convention="electron"):
     return (tot * dE * 356770.) @ resp
 
 
-def xenon10_fold(E, rate_shell):
-    '''dN/dS2 of XENON10 (S2 = 1 ... 203) from the per-shell dR/dE [events/kg/day/GeV] on the grid E
-    [GeV], with the detector model of arXiv:1703.00910, written independently of difrate_dS2_Xenon10:
-    dR/dE interpolated as a power law between the grid points (linearly where it vanishes),
-    integrated exactly in each bin of n_1 = floor(E/W) from E[0] to E[nk-1], then binomial number
-    of electrons (n_1 + n_2 quanta, f_e = 1/1.2), gaussian S2 (27 PE/electron, sigma 6.7 sqrt(n_e)),
-    trigger and flat efficiency (not for S2 = 1, as in the legacy code) and 15 kg day.'''
+def xenon10_dne(E, rate_shell):
+    '''Per-shell dR/dn_e [events/kg/day] (n_e = 1 ... 90) of XENON10 from the per-shell dR/dE
+    [events/kg/day/GeV] on the grid E [GeV], with the ionization model of arXiv:1703.00910, written
+    independently of difrate_dne_Xenon10: dR/dE interpolated as a power law between the grid points
+    (linearly where it vanishes), integrated exactly in each bin of n_1 = floor(E/W) from E[0] to
+    E[nk-1], then the primary electron plus a binomial number of electrons (n_1 + n_2 quanta,
+    f_e = 1/1.2).'''
     W, nk = 13.8e-9, rate_shell.shape[1]
-    trig = np.loadtxt(os.path.join(rapidd.core.experiments_dir, "Xenon10", "Xenon10_TriggerEfficiency.txt"))
-    S2, ne = np.arange(1, 204), np.arange(1, 91)
-    gauss = np.exp(-0.5 * ((S2[:, None] - 27 * ne) / (6.7 * np.sqrt(ne)))**2) / (6.7 * np.sqrt(2 * np.pi * ne))
-    eff = np.concatenate(([1.], 15. * 0.92 * trig[:202]))
-    out = np.zeros(len(S2))
+    ne = np.arange(1, 91)
+    out = np.zeros((len(rapidd.XE_SHELLS), len(ne)))
     for s, shell in enumerate(rapidd.XE_SHELLS):
         r = rate_shell[s]
         if not np.any(r):
@@ -113,11 +110,23 @@ def xenon10_fold(E, rate_shell):
                 v = ra * a / p1 * ((x1 / a)**p1 - (x0 / a)**p1)
             else:
                 v = (ra + (rb - ra) / (b - a) * (0.5 * (x0 + x1) - a)) * (x1 - x0)
-            np.add.at(R, np.floor(x0 / W).astype(int), v)
+            # n_1 of each piece counted from a (floor(x0 / W) at x0 = j W can give j - 1)
+            np.add.at(R, int(np.floor(a / W)) + np.arange(len(x0)), v)
         n_tot = np.arange(len(R)) + XE_N_SECONDARY.get(shell, 0)
-        dRdne = (R[:, None] * binom.pmf(ne[None, :] - 1, n_tot[:, None], 1 / 1.2)).sum(axis=0)
-        out += gauss @ dRdne
-    return out * eff
+        out[s] = (R[:, None] * binom.pmf(ne[None, :] - 1, n_tot[:, None], 1 / 1.2)).sum(axis=0)
+    return out
+
+
+def xenon10_fold(E, rate_shell):
+    '''dN/dS2 of XENON10 (S2 = 1 ... 203) from the per-shell dR/dE, with the detector model of
+    arXiv:1703.00910, written independently of difrate_dS2_Xenon10: dR/dn_e of xenon10_dne,
+    gaussian S2 (27 PE/electron, sigma 6.7 sqrt(n_e)), trigger and flat efficiency (not for
+    S2 = 1, as in the legacy code) and 15 kg day.'''
+    trig = np.loadtxt(os.path.join(rapidd.core.experiments_dir, "Xenon10", "Xenon10_TriggerEfficiency.txt"))
+    S2, ne = np.arange(1, 204), np.arange(1, 91)
+    gauss = np.exp(-0.5 * ((S2[:, None] - 27 * ne) / (6.7 * np.sqrt(ne)))**2) / (6.7 * np.sqrt(2 * np.pi * ne))
+    eff = np.concatenate(([1.], 15. * 0.92 * trig[:202]))
+    return (gauss @ xenon10_dne(E, rate_shell).sum(axis=0)) * eff
 
 
 def xenon1t_roi_signal(dRdS2, m):
@@ -185,7 +194,11 @@ def test_rates_and_signals(reference, default_halo, w2_convention, label, c1, c4
         assert np.array_equal(rate_shell == 0, new == 0)
         ratio = (rate_shell * E[:nk])[new != 0] / new[new != 0]
         np.testing.assert_allclose(ratio, np.median(ratio), rtol=1e-5)
-    # XENON10: reference, and independent fold of the spectra
+    # XENON10: reference, and independent number of electrons and fold of the spectra
+    dne = rapidd.difrate_dne_Xenon10(E, rate_shell)
+    assert np.array_equal(dne['ne'], np.arange(1, 91))
+    np.testing.assert_allclose(dne['dRdne_shell'], xenon10_dne(E, rate_shell), rtol=1e-9, atol=0)
+    np.testing.assert_allclose(dne['dRdne'], dne['dRdne_shell'].sum(axis=0), rtol=1e-12, atol=0)
     np.testing.assert_allclose(x10['dRdS2'], xenon10_fold(E, rate_shell), rtol=1e-9, atol=0)
     np.testing.assert_allclose(x10['dRdS2'], reference[key + "X10_dRdS2"], rtol=RTOL, atol=0)
     np.testing.assert_allclose(x10['dRdS2_shell'], reference[key + "X10_dRdS2_shell"], rtol=RTOL, atol=0)
@@ -258,8 +271,6 @@ def test_DDrate_electron_save(tmp_path, dm_spin, m, modulation):
                 else:
                     np.testing.assert_allclose(a[key], b[key], rtol=RTOL, atol=0, err_msg=key)
         else:
-            # signal_e_recoil.dat keeps the full precision
-            rtol = RTOL if fname == "signal_e_recoil.dat" else RTOL_TXT
             np.testing.assert_allclose(_numbers(out / fname), _numbers(os.path.join(ref, fname)),
-                                       rtol=rtol, atol=0, err_msg=fname)
+                                       rtol=RTOL_TXT, atol=0, err_msg=fname)
     rapidd.read_halo(rapidd.halo_path)
