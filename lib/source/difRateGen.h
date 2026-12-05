@@ -20,17 +20,18 @@ double difrate_dER_python_2(double rhochi, double mass, double energy, char* mod
 // DM-electron scattering
 void set_electron_w2_sign(int sign);
 int electron_w2_sign_value();
-double dm_response_electron(int resp, double q, double dE, double mchi, double jchi, double m_e, double *R_v2);
-double difrate_electron_dEr(int shell, int ik, double rhochi, double mchi, double jchi, double m_e);
-int difrate_electron_dEr_resp(double rhochi, double mchi, double jchi, double m_e, int resp_mask,
+double dm_response_electron(int resp, double q, double dE, double mchi, double jchi, double m_e, double delta,
+							double *R_v2);
+double difrate_electron_dEr(int shell, int ik, double rhochi, double mchi, double jchi, double m_e, double delta);
+int difrate_electron_dEr_resp(double rhochi, double mchi, double jchi, double m_e, double delta, int resp_mask,
 							  double *k_out, double *E_out, double *rate_shell_out);
-int difrate_electron_dEr_resp_target(int target, double rhochi, double mchi, double jchi, double m_e, int resp_mask,
-									 double *k_out, double *E_out, double *rate_shell_out);
-int difrate_electron_dEr_all(double rhochi, double mchi, double jchi, double m_e, double *k_out, double *E_out, double *rate_shell_out);
+int difrate_electron_dEr_resp_target(int target, double rhochi, double mchi, double jchi, double m_e, double delta,
+									 int resp_mask, double *k_out, double *E_out, double *rate_shell_out);
+int difrate_electron_dEr_all(double rhochi, double mchi, double jchi, double m_e, double delta, double *k_out, double *E_out, double *rate_shell_out);
 // DM-electron scattering in crystals (silicon, crystal_resp.c)
 int crystal_unsupported_coeffs(int *ops_out);
-int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi, double m_e, int screening,
-							 int parts, double *E_out, double *rate_out, double *rate_qedge_out);
+int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi, double m_e, double delta,
+							 int screening, int parts, double *E_out, double *rate_out, double *rate_qedge_out);
 int xenon10_bins(int *bins_out);
 #define ER_ENERGY_ELECTRON 0   // XENON1T response at E_e + de-excitation photon (default)
 #define ER_ENERGY_DEPOSITED 1  // XENON1T response at E_e + E_b

@@ -414,25 +414,40 @@ static double ce_q(int i, double q, double m_e){
 	return ci;
 }
 
-static void dm_responses_electron(double q, double dE, double mchi, double jchi, double m_e,
+/* Inelastic DM-electron scattering chi_1 + e -> chi_2 + e, delta = m_chi2 - m_chi1 (> 0 endothermic, < 0
+exothermic). The Galilean invariant velocity v_el^perp = v - q/(2 mu) - k/m_e of arXiv:1912.08204 does not depend
+on delta, so the operators, the couplings c_i and the DM responses R_j keep the elastic form: delta enters only
+through energy conservation, which for the DM-electron system reads
+    Delta E + delta = q.v - q^2/(2 mchi),    Delta E = E_B + E_e > 0 (deposited energy, atomic responses W_j),
+i.e. the elastic kinematics with Delta E -> Delta E + delta on the DM side only (v_min, v_el^perp . q,
+(v_el^perp)^2); the atomic and crystal responses stay at the physical Delta E. Delta E + delta is the energy lost by
+the DM kinetic motion and can be negative (exothermic): v_min = |(Delta E + delta)/q + q/(2 mchi)| >= 0
+(|q.v| <= q v), which vanishes at q* = sqrt(2 mchi |Delta E + delta|) for Delta E + delta < 0. The longitudinal part
+of v_el^perp is kept explicitly (R_2 and the ((q/m_e) . v_el^perp)^2 term of R_1), so no delta dependent
+(imaginary) couplings appear as in the transverse basis of arXiv:1409.0536 (Table I), used by the nuclear rate.
+For v >= v_min, (v_el^perp)^2 >= (v_el^perp . q/q)^2 >= 0, with the equality at v = v_min. The kinematics uses
+m_chi1 for the DM mass (corrections O(delta/mchi)). delta is in GeV in the static functions below. */
+
+static void dm_responses_electron(double q, double dE, double mchi, double jchi, double m_e, double delta,
 								  double *R, double *R1_v2){
 	/*DM responses R_1 ... R_4 of arXiv:1912.08204 (Eqs. (DM response 1-4), real couplings,
 	operators O_1, O_3 ... O_15) without unit factors. v_el^perp is evaluated at k = 0 (the k
 	dependence is in the atomic responses W_2 ... W_4) and energy conservation gives (App. C)
-	    (v_el^perp)^2 = v^2 + q^2/(4 mu^2) (mchi - m_e)/(mchi + m_e) - dE/mu,
-	    v_el^perp . q = dE - q^2/(2 m_e),
-	with velocities in units of c and mu the DM-electron reduced mass. R_1 is split as
-	R_1 = R[0] + R1_v2 v^2: R[0] is integrated with eta_0 = int f/v and R1_v2 with
+	    (v_el^perp)^2 = v^2 + q^2/(4 mu^2) (mchi - m_e)/(mchi + m_e) - (dE + delta)/mu,
+	    v_el^perp . q = dE + delta - q^2/(2 m_e),
+	with velocities in units of c and mu the DM-electron reduced mass (inelastic DM: see above).
+	R_1 is split as R_1 = R[0] + R1_v2 v^2: R[0] is integrated with eta_0 = int f/v and R1_v2 with
 	int f v. R_2, R_3 and R_4 do not depend on v at fixed q and dE.
-	Inputs: q (GeV), dE = E_B + E_e (GeV), mchi (GeV), jchi (DM spin), m_e (GeV).
+	Inputs: q (GeV), dE = E_B + E_e (GeV), mchi (GeV), jchi (DM spin), m_e (GeV), delta (GeV).
 	Outputs: R[0..3] (v independent parts of R_1 ... R_4), *R1_v2 (coefficient of v^2 in R_1).*/
 	double c[OPERATOR_NUMBER];
 	for (int i = 1; i < OPERATOR_NUMBER; i++) c[i] = ce_q(i, q, m_e);
 	double jj = jchi * (jchi + 1.);
 	double mu = mchi * m_e / (mchi + m_e);
 	double q2 = SQR(q / m_e);                          // (q/m_e)^2
-	double qv = (dE - q * q / (2. * m_e)) / m_e;       // (q/m_e) . v_el^perp
-	double vperp2_const = q * q / (4. * mu * mu) * (mchi - m_e) / (mchi + m_e) - dE / mu; // (v_el^perp)^2 - v^2
+	double dE_dm = dE + delta;                         // energy lost by the DM motion (< 0 allowed: exothermic)
+	double qv = (dE_dm - q * q / (2. * m_e)) / m_e;    // (q/m_e) . v_el^perp
+	double vperp2_const = q * q / (4. * mu * mu) * (mchi - m_e) / (mchi + m_e) - dE_dm / mu; // (v_el^perp)^2 - v^2
 
 	// coefficients of (v_el^perp)^2 and of ((q/m_e) . v_el^perp)^2 in R_1: they coincide with R_3 and R_4
 	double A = SQR(c[3]) / 4. * q2 + SQR(c[7]) / 4.
@@ -458,7 +473,8 @@ static void dm_responses_electron(double q, double dE, double mchi, double jchi,
 	R[3] = B;
 }
 
-double dm_response_electron(int resp, double q, double dE, double mchi, double jchi, double m_e, double *R_v2){
+double dm_response_electron(int resp, double q, double dE, double mchi, double jchi, double m_e, double delta,
+							double *R_v2){
 	/*DM response R_resp of arXiv:1912.08204 built from the DM-electron NREFT coefficients
 	Ce(i) (contact) and Ce_LR(i) (long-range), times the legacy MadDM normalisation
 	gev_to_pb * pb_to_cm2. This is the only place where the unit factors are applied.
@@ -467,7 +483,8 @@ double dm_response_electron(int resp, double q, double dE, double mchi, double j
 	Excluded operators: O_2 and O_16 (as in arXiv:1912.08204) and O_17 ... O_20 (spin-1 DM,
 	not in the DM responses of the paper).
 	Inputs: resp (1..4), q (exchanged momentum, GeV), dE (deposited energy E_B + E_e, GeV),
-	mchi (GeV), jchi (DM spin), m_e (GeV), R_v2 (can be NULL).
+	mchi (GeV), jchi (DM spin), m_e (GeV), delta (DM mass splitting m_chi2 - m_chi1 in keV, as in
+	difrate_dER_python; 0: elastic), R_v2 (can be NULL).
 	Output: v independent part of R_resp; *R_v2 is the coefficient of v^2 (v in units of c),
 	not zero only for resp = 1. 0 for a wrong resp.*/
 	if (resp < 1 || resp > N_ATOMIC_RESP) {
@@ -476,7 +493,7 @@ double dm_response_electron(int resp, double q, double dE, double mchi, double j
 		return 0.;
 	}
 	double R[N_ATOMIC_RESP], R1_v2;
-	dm_responses_electron(q, dE, mchi, jchi, m_e, R, &R1_v2);
+	dm_responses_electron(q, dE, mchi, jchi, m_e, delta * 1.e-6, R, &R1_v2);
 	if (R_v2 != NULL) *R_v2 = (resp == 1) ? R1_v2 * gev_to_pb * pb_to_cm2 : 0.;
 	return R[resp - 1] * gev_to_pb * pb_to_cm2;
 }
@@ -606,16 +623,17 @@ overestimated all the rates by ~1.8%). The interpolation of W_j between the tabu
 against DarkART tables with twice as many q) changes the rates by < 1.3e-3. */
 #define ER_Q_SUBDIV 4
 
-static double electron_q_integrand(double q, double dE, double mchi, double jchi, double m_e, const double *W,
+static double electron_q_integrand(double q, double dE, double mchi, double jchi, double m_e, double delta, const double *W,
 								   const int *needed, gsl_interp_accel *ga, gsl_spline *gs, gsl_interp_accel *ga2,
 								   gsl_spline *gs2){
 	/*Integrand of the q integral of the DM-electron rate in ln q, without the constant factors:
 	q^2 sum_j [R_j eta_0 + delta_j1 R_1^(v2) eta_2] W_j (GeV^2 s/cm), summed over the terms with
 	needed[j-1] = 1, with eta_0 = halo(vmin, 0) (spline ga, gs) and eta_2 = halo(vmin, 2) (spline
 	ga2, gs2, NULL if the v^2 part of R_1 is not needed).
-	Inputs: q (GeV), dE = E_e + E_B (GeV), mchi (GeV), jchi, m_e (GeV), W[0..3] (atomic
-	responses at q, W_2 with its sign).*/
-	double vmin = (dE / q + q / (2. * mchi)) * c_light_cms; // cm/s
+	Inputs: q (GeV), dE = E_e + E_B (GeV), mchi (GeV), jchi, m_e (GeV), delta (GeV), W[0..3]
+	(atomic responses at q, W_2 with its sign).*/
+	// |q.v| <= q v: the absolute value is needed for dE + delta < 0 (exothermic, see dm_responses_electron)
+	double vmin = fabs((dE + delta) / q + q / (2. * mchi)) * c_light_cms; // cm/s
 #ifdef ER_VALIDATE_LEGACY_HALO
 	(void)ga;
 	(void)gs;
@@ -629,7 +647,7 @@ static double electron_q_integrand(double q, double dE, double mchi, double jchi
 #endif
 	if (eta == 0. && eta2 == 0.) return 0.;
 	double R[N_ATOMIC_RESP], R1_v2;
-	dm_responses_electron(q, dE, mchi, jchi, m_e, R, &R1_v2);
+	dm_responses_electron(q, dE, mchi, jchi, m_e, delta, R, &R1_v2);
 	double sum = 0.;
 	for (int j = 0; j < N_ATOMIC_RESP; j++) {
 		if (!needed[j]) continue;
@@ -640,7 +658,7 @@ static double electron_q_integrand(double q, double dE, double mchi, double jchi
 }
 
 static double difrate_electron_dEr_w(int target, int shell, int ik, const double *E, const double *q, double rhochi,
-									 double mchi, double jchi, double m_e, const int *needed,
+									 double mchi, double jchi, double m_e, double delta, const int *needed,
 									 gsl_interp_accel *ga, gsl_spline *gs, gsl_interp_accel *ga2, gsl_spline *gs2){
 	/*Kernel of difrate_electron_dEr with the grids and the halo splines already built:
 	dR/dlnE = n_chi/(128 pi mchi^2 m_e^2) int dq q sum_j [R_j eta_0 + delta_j1 R_1^(v2) eta_2] W_j
@@ -650,7 +668,8 @@ static double difrate_electron_dEr_w(int target, int shell, int ik, const double
 	with Simpson's rule in ln q on ER_Q_SUBDIV sub-intervals per cell of the q grid; between the
 	tabulated points W_j is interpolated linearly in ln W_j vs ln q (linearly in W_j vs ln q
 	where W_j changes sign or vanishes). target: ELECTRON_TARGET_XE or ELECTRON_TARGET_AR (shells,
-	binding energies, atomic responses and mean atomic mass of the target).
+	binding energies, atomic responses and mean atomic mass of the target). delta: DM mass splitting
+	in GeV (dm_responses_electron).
 	Output: dR/dE in events/(kg day GeV).*/
 	double nDM = rhochi / mchi; // cm^-3
 	double const_integral = nDM / (128. * M_PI * SQR(mchi * GeV_to_kg) * SQR(m_e * GeV_to_kg));
@@ -665,7 +684,7 @@ static double difrate_electron_dEr_w(int target, int shell, int ik, const double
 		W1[j] = needed[j] ? atomic_response_target(target, j + 1, shell, ik, 0) * (j == 1 ? electron_w2_sign : 1.) : 0.;
 	}
 	// f(q_0), weight 1
-	integral += electron_q_integrand(q[0], dE, mchi, jchi, m_e, W1, needed, ga, gs, ga2, gs2);
+	integral += electron_q_integrand(q[0], dE, mchi, jchi, m_e, delta, W1, needed, ga, gs, ga2, gs2);
 	for (iq = 0; iq < GRIDSIZE_Q - 1; iq++) {
 		for (j = 0; j < N_ATOMIC_RESP; j++) {
 			W0[j] = W1[j];
@@ -686,7 +705,7 @@ static double difrate_electron_dEr_w(int target, int shell, int ik, const double
 				for (j = 0; j < N_ATOMIC_RESP; j++) Wt[j] = W1[j];
 			}
 			double weight = (n % 2 == 1) ? 4. : ((iq == GRIDSIZE_Q - 2 && n == ER_Q_SUBDIV) ? 1. : 2.);
-			integral += weight * electron_q_integrand(qn, dE, mchi, jchi, m_e, Wt, needed, ga, gs, ga2, gs2);
+			integral += weight * electron_q_integrand(qn, dE, mchi, jchi, m_e, delta, Wt, needed, ga, gs, ga2, gs2);
 		}
 	}
 	integral *= h / 3.;
@@ -751,7 +770,7 @@ static void electron_rate_setup_free(struct electron_rate_setup *st){
 	if (st->ga2 != NULL) gsl_interp_accel_free(st->ga2);
 }
 
-double difrate_electron_dEr(int shell, int ik, double rhochi, double mchi, double jchi, double m_e){
+double difrate_electron_dEr(int shell, int ik, double rhochi, double mchi, double jchi, double m_e, double delta){
 	/*Differential ionization rate dR/dE for one Xenon shell at the outgoing electron
 	energy E(ik), using the coefficients Ce(i), Ce_LR(i), the atomic responses W_j (read
 	with read_atomic_responses) and the halo read with read_halo (eta_0 = halo(vmin, 0),
@@ -763,6 +782,8 @@ double difrate_electron_dEr(int shell, int ik, double rhochi, double mchi, doubl
 	- mchi: dark matter mass in GeV
 	- jchi: dark matter spin
 	- m_e: electron mass in GeV
+	- delta: DM mass splitting m_chi2 - m_chi1 in keV (0: elastic, > 0: endothermic, < 0: exothermic), as
+	  in difrate_dER_python
 	Output: dR/dE in events/(kg day GeV), 0 if the inputs are missing.*/
 	double k[GRIDSIZE_K + 1], E[GRIDSIZE_K + 1], q[GRIDSIZE_Q + 1];
 	struct electron_rate_setup st;
@@ -771,19 +792,19 @@ double difrate_electron_dEr(int shell, int ik, double rhochi, double mchi, doubl
 		return 0.;
 	}
 	electron_grids(m_e, k, E, q);
-	double rate = difrate_electron_dEr_w(ELECTRON_TARGET_XE, shell, ik, E, q, rhochi, mchi, jchi, m_e, st.needed, st.ga, st.gs, st.ga2, st.gs2);
+	double rate = difrate_electron_dEr_w(ELECTRON_TARGET_XE, shell, ik, E, q, rhochi, mchi, jchi, m_e, delta * 1.e-6, st.needed, st.ga, st.gs, st.ga2, st.gs2);
 	electron_rate_setup_free(&st);
 	return rate;
 }
 
-int difrate_electron_dEr_resp_target(int target, double rhochi, double mchi, double jchi, double m_e, int resp_mask,
-									 double *k_out, double *E_out, double *rate_shell_out){
+int difrate_electron_dEr_resp_target(int target, double rhochi, double mchi, double jchi, double m_e, double delta,
+									 int resp_mask, double *k_out, double *E_out, double *rate_shell_out){
 	/*Fills in a single call the k' and E grids and dR/dE of all the shells of the target
 	(ELECTRON_TARGET_XE: 11 shells, ELECTRON_TARGET_AR: 5 shells, see atomic_resp.c), keeping
 	only the terms R_j W_j selected by resp_mask (bit j-1 set: R_j W_j included; 15: all, 1: only
 	R_1 W_1, 2: only R_2 W_2, ...). The single contributions can be negative.
 	Parameters:
-	- rhochi, mchi, jchi, m_e: see difrate_electron_dEr
+	- rhochi, mchi, jchi, m_e, delta (keV): see difrate_electron_dEr
 	- resp_mask: selection of the terms R_j W_j (1..15)
 	- k_out: outgoing electron momenta in GeV [GRIDSIZE_K+1]
 	- E_out: outgoing electron energies in GeV [GRIDSIZE_K+1]
@@ -805,32 +826,32 @@ int difrate_electron_dEr_resp_target(int target, double rhochi, double mchi, dou
 	for (int s = 0; s < n_shell_target(target); s++) {
 		for (int ik = 0; ik < GRIDSIZE_K; ik++) {
 			rate_shell_out[s * GRIDSIZE_K + ik] = difrate_electron_dEr_w(target, s, ik, E_out, q, rhochi, mchi, jchi, m_e,
-																		 st.needed, st.ga, st.gs, st.ga2, st.gs2);
+																		 delta * 1.e-6, st.needed, st.ga, st.gs, st.ga2, st.gs2);
 		}
 	}
 	electron_rate_setup_free(&st);
 	return 0;
 }
 
-int difrate_electron_dEr_resp(double rhochi, double mchi, double jchi, double m_e, int resp_mask,
+int difrate_electron_dEr_resp(double rhochi, double mchi, double jchi, double m_e, double delta, int resp_mask,
 							  double *k_out, double *E_out, double *rate_shell_out){
 	/*difrate_electron_dEr_resp_target for Xenon: rate_shell_out has N_SHELL_XE*GRIDSIZE_K entries.*/
-	return difrate_electron_dEr_resp_target(ELECTRON_TARGET_XE, rhochi, mchi, jchi, m_e, resp_mask, k_out, E_out,
-											rate_shell_out);
+	return difrate_electron_dEr_resp_target(ELECTRON_TARGET_XE, rhochi, mchi, jchi, m_e, delta, resp_mask, k_out,
+											E_out, rate_shell_out);
 }
 
-int difrate_electron_dEr_all(double rhochi, double mchi, double jchi, double m_e,
+int difrate_electron_dEr_all(double rhochi, double mchi, double jchi, double m_e, double delta,
 							 double *k_out, double *E_out, double *rate_shell_out){
 	/*Fills in a single call the k' and E grids and dR/dE of all the Xenon shells (all the
 	terms R_j W_j, see difrate_electron_dEr_resp).
 	Parameters:
-	- rhochi, mchi, jchi, m_e: see difrate_electron_dEr
+	- rhochi, mchi, jchi, m_e, delta (keV): see difrate_electron_dEr
 	- k_out: outgoing electron momenta in GeV [GRIDSIZE_K+1]
 	- E_out: outgoing electron energies in GeV [GRIDSIZE_K+1]
 	- rate_shell_out: dR/dE in events/(kg day GeV) [N_SHELL_XE*GRIDSIZE_K], shell-major
 	Output: 0 on success, 1 if a needed atomic response W_j has not been read (W_1 is always
 	needed), 2 if the halo table has no halo(vmin, 2) column while needed.*/
-	return difrate_electron_dEr_resp(rhochi, mchi, jchi, m_e, 15, k_out, E_out, rate_shell_out);
+	return difrate_electron_dEr_resp(rhochi, mchi, jchi, m_e, delta, 15, k_out, E_out, rate_shell_out);
 }
 
 /*########################################################################################
@@ -877,11 +898,13 @@ static void dm_response_crystal(double q, double mchi, double jchi, double m_e, 
 			  + jj / 12. * (SQR(c6) * q2 * q2 + (2. * SQR(c9) + 2. * c4 * c6) * q2);
 }
 
-static double crystal_q_integrand(double q, double dE, double mchi, double jchi, double m_e, double Wd, double Ws,
-								  int parts, gsl_interp_accel *ga, gsl_spline *gs){
-	/*q eta(vmin) [R_dens Wd + R_spin Ws] (GeV s/cm), Wd and Ws: W_1 for the density and spin parts.*/
+static double crystal_q_integrand(double q, double dE, double mchi, double jchi, double m_e, double delta, double Wd,
+								  double Ws, int parts, gsl_interp_accel *ga, gsl_spline *gs){
+	/*q eta(vmin) [R_dens Wd + R_spin Ws] (GeV s/cm), Wd and Ws: W_1 for the density and spin parts. delta: DM mass
+	splitting in GeV, vmin = |(dE + delta)/q + q/(2 mchi)| (see dm_responses_electron; R_1 of the crystal couplings
+	does not depend on dE).*/
 	if (Wd == 0. && Ws == 0.) return 0.;
-	double vmin = (dE / q + q / (2. * mchi)) * c_light_cms;
+	double vmin = fabs((dE + delta) / q + q / (2. * mchi)) * c_light_cms;
 	double eta = halo_w(vmin * 1.e-5, ga, gs) * 1.e-5;
 	if (eta == 0.) return 0.;
 	double Rd, Rs;
@@ -901,8 +924,8 @@ static double crystal_interp(double w0, double w1, double t, double x0, double x
 	return w0 + t * (w1 - w0);
 }
 
-int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi, double m_e, int screening,
-							 int parts, double *E_out, double *rate_out, double *rate_qedge_out){
+int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi, double m_e, double delta,
+							 int screening, int parts, double *E_out, double *rate_out, double *rate_qedge_out){
 	/*Differential rate dR/dDelta E of the crystal target (CRYSTAL_TARGET_SI) on the Delta E grid of the crystal
 	tables, using the coefficients Ce(i), Ce_LR(i), the tables read with read_crystal_responses and the halo
 	read with read_halo:
@@ -912,6 +935,7 @@ int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi
 	Parameters:
 	- target: CRYSTAL_TARGET_SI
 	- rhochi (GeV/cm^3), mchi (GeV), jchi (DM spin), m_e (GeV)
+	- delta: DM mass splitting m_chi2 - m_chi1 in keV (0: elastic, < 0: exothermic), see dm_responses_electron
 	- screening: 1 RPA screening of the density couplings (W_1 from Im[-1/eps]), 0 no screening (Im eps); the spin
 	  couplings always use W_1 from Im eps without local field effects
 	- parts: bit 0 density couplings (c_1, c_11), bit 1 spin couplings (c_4, c_6, c_9, c_10); 3: both
@@ -948,6 +972,7 @@ int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi
 	double q[CRYSTAL_NQ];
 	for (iq = 0; iq < CRYSTAL_NQ; iq++) q[iq] = crystal_q_gev(iq, m_e);
 	double h = (q[1] - q[0]) / CRYSTAL_Q_SUBDIV;
+	double delta_GeV = delta * 1.e-6;
 	for (iE = 0; iE < CRYSTAL_NE; iE++) {
 		double dE = crystal_dE_gev(iE);
 		E_out[iE] = dE;
@@ -956,11 +981,11 @@ int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi
 		if (iE == 0) continue;
 		double total = 0., edge = 0.;
 		double Wd0 = crystal_response(target, scr, iE, 0), Ws0 = crystal_response(target, CRYSTAL_NOLFE, iE, 0);
-		double f0 = crystal_q_integrand(q[0], dE, mchi, jchi, m_e, Wd0, Ws0, parts, ga, gs);
+		double f0 = crystal_q_integrand(q[0], dE, mchi, jchi, m_e, delta_GeV, Wd0, Ws0, parts, ga, gs);
 		for (iq = 0; iq < CRYSTAL_NQ - 1; iq++) {
 			double Wd1 = crystal_response(target, scr, iE, iq + 1);
 			double Ws1 = crystal_response(target, CRYSTAL_NOLFE, iE, iq + 1);
-			double f1 = crystal_q_integrand(q[iq + 1], dE, mchi, jchi, m_e, Wd1, Ws1, parts, ga, gs);
+			double f1 = crystal_q_integrand(q[iq + 1], dE, mchi, jchi, m_e, delta_GeV, Wd1, Ws1, parts, ga, gs);
 			// Simpson's rule on the cell [q_iq, q_iq+1] with CRYSTAL_Q_SUBDIV (even) sub-intervals
 			double cell = f0 + f1;
 			if (!(Wd0 == 0. && Wd1 == 0. && Ws0 == 0. && Ws1 == 0.)) {
@@ -969,7 +994,7 @@ int difrate_electron_crystal(int target, double rhochi, double mchi, double jchi
 					double qn = q[iq] + n * h;
 					double Wd = crystal_interp(Wd0, Wd1, t, q[iq], q[iq + 1]);
 					double Ws = crystal_interp(Ws0, Ws1, t, q[iq], q[iq + 1]);
-					cell += ((n % 2 == 1) ? 4. : 2.) * crystal_q_integrand(qn, dE, mchi, jchi, m_e, Wd, Ws, parts, ga, gs);
+					cell += ((n % 2 == 1) ? 4. : 2.) * crystal_q_integrand(qn, dE, mchi, jchi, m_e, delta_GeV, Wd, Ws, parts, ga, gs);
 				}
 			}
 			cell *= h / 3.;

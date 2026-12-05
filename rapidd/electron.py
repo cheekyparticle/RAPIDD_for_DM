@@ -39,6 +39,24 @@ Silicon (target="Si", crystal)
 - Truncation: CrystalTruncationWarning when the rate near q = 25 alpha m_e or Delta E = 50 eV is not negligible.
 - Ionization: number Q of electron-hole pairs with the probabilities p_Q(Delta E) of K. Ramanathan and N. Kurinsky
   (arXiv:2004.10709, 100 K, table p100K.dat of the arXiv source), see difrate_dQ.
+
+Inelastic DM (delta = m_chi2 - m_chi1 [keV], all the targets)
+--------------------------------------------------------------
+- chi_1 + e -> chi_2 + e with delta > 0 (endothermic) or delta < 0 (exothermic, de-excitation of chi_1 = the heavier
+  state). Energy conservation reads Delta E + delta = q.v - q^2/(2 mchi), with Delta E = E_B + E_e (atoms) or the
+  deposited energy (crystals): the rate is the elastic one with Delta E -> Delta E + delta on the DM side only,
+  vmin = |(Delta E + delta)/q + q/(2 mchi)| and v_el^perp . q = Delta E + delta - q^2/(2 m_e) in the DM responses,
+  while the atomic and crystal responses stay at the physical Delta E > 0.
+- The Galilean invariant v_el^perp = v - q/(2 mu) - k/m_e of arXiv:1912.08204 does not depend on delta and its
+  longitudinal part is kept explicitly: the couplings c_i are those of the elastic case, without the delta dependent
+  (imaginary) couplings of the transverse basis of arXiv:1409.0536 used for the DM-nucleus rate (set_any_N_EFT_coeff).
+  Couplings matched in that basis must be converted back (remove the delta/q^2 terms) before set_any_Ecoeff.
+- Exothermic: Delta E + delta < 0 is allowed (energy released by the DM), vmin = 0 at q* = sqrt(2 mchi |Delta E +
+  delta|): the spectrum extends to Delta E ~ |delta| + mu v^2/2 and the rate moves to larger q. The q integral stops at
+  the end of the tables (1 MeV for atoms, 25 alpha m_e for silicon), so InelasticQMaxWarning is issued for the atomic
+  targets when q* at the lowest Delta E is beyond 1 MeV (for silicon CrystalTruncationWarning measures the rate at the
+  edges of the tables). The QMaxTruncationWarning fractions refer to the elastic rate.
+- The kinematics uses m_chi1 (corrections O(delta/mchi)); mchi + delta > 0 is required.
 """
 import warnings
 
@@ -49,6 +67,7 @@ import os
 from .core import (set_any_Ecoeff, set_w2_sign, w2_sign, read_atomic_responses, difrate_electron_dEr_all, difrate_dS2,
                    calc_halo, read_halo, Ce_val, M_ELECTRON, XE_SHELLS, N_SHELL_XE, N_ATOMIC_RESP,
                    ELECTRON_OPERATORS, ELECTRON_INTERACTIONS, ELECTRON_TARGETS, ELECTRON_TARGET_SHELLS, AR_SHELLS,
+                   ELECTRON_TARGET_BINDING_ENERGIES,
                    CRYSTAL_TARGETS, CRYSTAL_OPERATORS, CRYSTAL_DENSITY_OPERATORS, CRYSTAL_SPIN_OPERATORS,
                    CRYSTAL_Q_EDGE_AME, CRYSTAL_DE_EV, crystal_resp_dir, crystal_unsupported_coeffs,
                    difrate_electron_crystal, read_crystal_responses, crystal_responses_loaded)
@@ -155,6 +174,46 @@ CRYSTAL_EDGE_WARNING = 0.02    # CrystalTruncationWarning above this fraction of
 CRYSTAL_E_EDGE_EV = 45.        # Delta E edge region: 45 < Delta E <= 50 eV
 
 
+class InelasticQMaxWarning(UserWarning):
+    '''Exothermic DM-electron rate: the q where vmin = 0 is beyond the end of the atomic response tables (1 MeV)'''
+
+
+_inelastic_qmax_warned = set()
+
+
+def check_inelastic_delta(mDM, delta):
+    '''ValueError unless mchi2 = mDM + delta > 0 (mDM [GeV], delta [keV])'''
+    if not np.isfinite(delta):
+        raise ValueError("delta must be finite")
+    if mDM + delta * 1e-6 <= 0:
+        raise ValueError("The mass of chi_2, mDM + delta = %g GeV, must be > 0" % (mDM + delta * 1e-6))
+
+
+def check_inelastic_qmax(mDM, delta, target="Xe"):
+    '''
+    Warn (InelasticQMaxWarning) for an exothermic splitting (delta < 0) if q* = sqrt(2 mDM (|delta| - E_B)), the
+    q where vmin = 0 for the lowest deposited energy (E_e = 0) of the outermost shell, is beyond the q range of the
+    atomic tables (Q_MAX_GEV = 1 MeV): the most populated part of the halo then contributes at q > 1 MeV, where the
+    rate is not computed (and the non-relativistic treatment is not valid). Issued once per (target, mDM, delta).
+    Returns q* [GeV] (0 if delta >= 0 or |delta| below the smallest binding energy).
+    '''
+    if delta >= 0:
+        return 0.
+    EB = min(ELECTRON_TARGET_BINDING_ENERGIES[target])  # GeV
+    dE_dm = EB - abs(delta) * 1e-6
+    if dE_dm >= 0:
+        return 0.
+    qstar = np.sqrt(2. * mDM * abs(dE_dm))
+    key = (target, float(mDM), float(delta))
+    if qstar > Q_MAX_GEV and key not in _inelastic_qmax_warned:
+        _inelastic_qmax_warned.add(key)
+        warnings.warn("Exothermic DM-electron rate in %s for mDM = %g GeV, delta = %g keV: vmin = 0 at q* = %.3g MeV, "
+                      "beyond the end of the atomic response tables (q = 1 MeV ~ 2 m_e, limit of the non-relativistic "
+                      "treatment); the rate from q > 1 MeV is not included and can be a large part of the total."
+                      % (target, mDM, delta, qstar * 1e3), InelasticQMaxWarning, stacklevel=3)
+    return float(qstar)
+
+
 class UnsupportedCrystalCouplingError(ValueError):
     '''A coupling needing the crystal responses W_2 ... W_5 (not available) is set for a crystal target'''
 
@@ -219,7 +278,7 @@ def check_crystal_truncation(rate, mDM):
     return fq, fE
 
 
-def _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening):
+def _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening, delta=0.0):
     if shells is not None:
         raise ValueError(f"{target} is a crystal target: shells must be None")
     if resp not in (None, 1) and list(np.atleast_1d(resp)) != [1]:
@@ -227,11 +286,11 @@ def _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening):
     check_crystal_couplings(target)
     if not crystal_responses_loaded(target):
         read_crystal_responses(target=target)
-    E, rate, edge = difrate_electron_crystal(rhoDM, mDM, jchi, m_e, screening=screening, target=target)
+    E, rate, edge = difrate_electron_crystal(rhoDM, mDM, jchi, m_e, screening=screening, target=target, delta=delta)
     E_keV = E[1:] * 1e6
     dRdE = rate[1:] / 1e6
     res = {'E': E_keV, 'dRdE': dRdE, 'dRdlnE': E_keV * dRdE, 'dRdE_qedge': edge[1:] / 1e6,
-           'E_GeV': E[1:], 'target': target, 'screening': bool(screening)}
+           'E_GeV': E[1:], 'target': target, 'screening': bool(screening), 'delta': float(delta)}
     check_crystal_truncation(res, mDM)
     return res
 
@@ -313,7 +372,8 @@ def resp_mask(resp=None):
     return mask
 
 
-def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRON, target="Xe", screening=True):
+def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRON, target="Xe", screening=True,
+                     delta=0.0):
     '''
     Differential ionization rate of Xenon, Argon or silicon for the DM-electron coefficients set with
     set_any_Ecoeff (contact and long-range). Requires read_halo and read_atomic_responses (with
@@ -342,6 +402,9 @@ def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRO
         otherwise); the crystal responses are read if needed.
     screening : bool
         Silicon only: RPA screening of the density couplings c_1, c_11 (default); False: unscreened.
+    delta : float
+        DM mass splitting m_chi2 - m_chi1 [keV] (0: elastic, > 0: endothermic, < 0: exothermic), as in
+        difrate_dER; mDM + delta > 0. See "Inelastic DM" in the module docstring (InelasticQMaxWarning).
 
     Returns
     -------
@@ -358,12 +421,15 @@ def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRO
     '''
     if mDM <= 0 or rhoDM < 0:
         raise ValueError("mDM must be > 0 and rhoDM >= 0")
+    check_inelastic_delta(mDM, delta)
     if target in CRYSTAL_TARGETS:
-        return _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening)
+        return _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening, delta)
     idx = _shell_indices(shells, target)
     check_qmax_truncation(mDM, target)
+    check_inelastic_qmax(mDM, delta, target)
     names = ELECTRON_TARGET_SHELLS[target]
-    k, E, rate_shell = difrate_electron_dEr_all(rhoDM, mDM, jchi, m_e, resp_mask=resp_mask(resp), target=target)
+    k, E, rate_shell = difrate_electron_dEr_all(rhoDM, mDM, jchi, m_e, resp_mask=resp_mask(resp), target=target,
+                                                delta=delta)
     keep = np.zeros(len(names), dtype=bool)
     keep[idx] = True
     rate_shell = np.where(keep[:, None], rate_shell, 0.)
@@ -373,26 +439,27 @@ def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRO
     return {'k': k[:-1] * 1e6, 'E': E_keV, 'dRdE': dRdE, 'dRdlnE': E_keV * dRdE,
             'dRdE_shell': dRdE_shell,
             'dRdlnE_shell': {s: E_keV * r for s, r in dRdE_shell.items()},
-            'E_GeV': E, 'rate_shell': rate_shell, 'target': target}
+            'E_GeV': E, 'rate_shell': rate_shell, 'target': target, 'delta': float(delta)}
 
 
-def total_rate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRON, rate=None, target="Xe"):
+def total_rate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRON, rate=None, target="Xe",
+                        delta=0.0):
     '''
     Total ionization rate [events/kg/day]: integral of dR/dlnE over ln E on the grid of
     difrate_electron (trapezoidal rule in ln E, from E = 0.01 eV to the kinematic end point).
     If rate (the output of difrate_electron) is given, the other arguments are ignored.
     The XENON10 response integrates the same spectrum (power-law interpolation between the grid
     points, from the first to the last point of the grid).
-    target: "Xe" (default), "Ar" or "Si" (trapezoidal rule in Delta E for silicon).
+    target: "Xe" (default), "Ar" or "Si" (trapezoidal rule in Delta E for silicon). delta: DM mass splitting [keV].
     '''
     if rate is None:
-        rate = difrate_electron(rhoDM, mDM, jchi=jchi, shells=shells, resp=resp, m_e=m_e, target=target)
+        rate = difrate_electron(rhoDM, mDM, jchi=jchi, shells=shells, resp=resp, m_e=m_e, target=target, delta=delta)
     if rate.get('target') in CRYSTAL_TARGETS:  # linear Delta E grid: trapezoidal rule in Delta E
         return float(np.trapezoid(rate['dRdE'], rate['E']))
     return float(np.trapezoid(rate['dRdlnE'], np.log(rate['E'])))
 
 
-def electron_signal(experiment, rhoDM=None, mDM=None, jchi=0.5, shells=None, m_e=M_ELECTRON, rate=None):
+def electron_signal(experiment, rhoDM=None, mDM=None, jchi=0.5, shells=None, m_e=M_ELECTRON, rate=None, delta=0.0):
     '''
     S2 signal of the DM-electron scattering for the coefficients set.
 
@@ -402,7 +469,7 @@ def electron_signal(experiment, rhoDM=None, mDM=None, jchi=0.5, shells=None, m_e
         Xenon10: 7 S2 bins (15 kg day, arXiv:1703.00910 detector model).
         Xenon1T: S2-only data release response (s2_response_er.csv) and the mass
         dependent ROI of 5d_results_dmelectron.dat (signal = -1 outside 0.02-5 GeV).
-    rhoDM, mDM, jchi, shells, m_e : see difrate_electron (mDM is always needed).
+    rhoDM, mDM, jchi, shells, m_e, delta : see difrate_electron (mDM is always needed).
     rate : dict or None
         Output of difrate_electron (computed if None).
 
@@ -420,7 +487,7 @@ def electron_signal(experiment, rhoDM=None, mDM=None, jchi=0.5, shells=None, m_e
     if rate is None:
         if rhoDM is None:
             raise ValueError("rhoDM is needed when rate is not given")
-        rate = difrate_electron(rhoDM, mDM, jchi=jchi, shells=shells, m_e=m_e)
+        rate = difrate_electron(rhoDM, mDM, jchi=jchi, shells=shells, m_e=m_e, delta=delta)
     if rate.get('target', "Xe") != "Xe":
         raise ValueError("The detector responses (XENON10, XENON1T) need the Xenon rate (target='Xe')")
     res = difrate_dS2(experiment, rate['E_GeV'], rate['rate_shell'], mDM)
@@ -562,7 +629,7 @@ def electron_limit(signal, coupling=1.0, cl=0.9):
 
 
 def electron_limits_vs_mass(experiment, masses, set_coefficients, rhoDM=PAPER_HALO['rhoDM'], jchi=0.5,
-                            shells=None, m_e=M_ELECTRON, cl=0.9):
+                            shells=None, m_e=M_ELECTRON, cl=0.9, delta=0.0):
     '''
     Limits on a coupling as a function of the DM mass.
 
@@ -575,7 +642,8 @@ def electron_limits_vs_mass(experiment, masses, set_coefficients, rhoDM=PAPER_HA
         set_coefficients(mDM) sets the coefficients for a unit coupling (after
         reset_coefficients, which is called here), e.g.
         lambda m: set_any_Ecoeff(1., 8) or lambda m: set_any_E_EFT_coeff("anapole", m, 1.).
-    rhoDM, jchi, shells, m_e : see difrate_electron.
+    rhoDM, jchi, shells, m_e, delta : see difrate_electron (delta: DM mass splitting [keV], the same at all the
+        masses).
     cl : float
         Confidence level.
 
@@ -588,7 +656,7 @@ def electron_limits_vs_mass(experiment, masses, set_coefficients, rhoDM=PAPER_HA
     for m in masses:
         reset_coefficients()
         set_coefficients(m)
-        sig = electron_signal(experiment, rhoDM=rhoDM, mDM=m, jchi=jchi, shells=shells, m_e=m_e)
+        sig = electron_signal(experiment, rhoDM=rhoDM, mDM=m, jchi=jchi, shells=shells, m_e=m_e, delta=delta)
         limits.append(electron_limit(sig, coupling=1.0, cl=cl))
     reset_coefficients()
     return np.array(limits)

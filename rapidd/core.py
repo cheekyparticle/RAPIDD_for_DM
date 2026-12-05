@@ -722,10 +722,10 @@ def read_atomic_responses(path=atomic_resp_dir, response_index=None, target="Xe"
 
 _dm_response_electron = _crapidd.dm_response_electron
 _int_p = ctypes.POINTER(ctypes.c_int)
-_dm_response_electron.argtypes = [ctypes.c_int] + [ctypes.c_double] * 5 + [_dbl_p]
+_dm_response_electron.argtypes = [ctypes.c_int] + [ctypes.c_double] * 6 + [_dbl_p]
 _dm_response_electron.restype = ctypes.c_double
 
-def dm_response_electron(mchi, jchi, resp=1, q=0.0, dE=0.0, m_e=M_ELECTRON, return_v2=False):
+def dm_response_electron(mchi, jchi, resp=1, q=0.0, dE=0.0, m_e=M_ELECTRON, return_v2=False, delta=0.0):
     '''
     DM response R_resp of arXiv:1912.08204 built from the electron coefficients Ce
     (contact) and Ce_LR (long-range), times the legacy MadDM normalisation
@@ -747,6 +747,10 @@ def dm_response_electron(mchi, jchi, resp=1, q=0.0, dE=0.0, m_e=M_ELECTRON, retu
         Electron mass [GeV].
     return_v2 : bool
         If True, also return the coefficient of v^2 (v in units of c), not zero only for R_1.
+    delta : float
+        DM mass splitting m_chi2 - m_chi1 [keV] (0: elastic, > 0: endothermic, < 0: exothermic), as in
+        difrate_dER. It enters only through energy conservation, dE -> dE + delta in v_el^perp (the
+        operators and the couplings keep the elastic form, see difrate_electron).
 
     Returns
     -------
@@ -755,13 +759,13 @@ def dm_response_electron(mchi, jchi, resp=1, q=0.0, dE=0.0, m_e=M_ELECTRON, retu
         With q = dE = 0 and only c_1, c_4 contact, R_1 = c_1^2 + jchi(jchi+1)/4 c_4^2 as in MadDM.
     '''
     R_v2 = ctypes.c_double(0.0)
-    R = _dm_response_electron(resp, q, dE, mchi, jchi, m_e, ctypes.byref(R_v2))
+    R = _dm_response_electron(resp, q, dE, mchi, jchi, m_e, delta, ctypes.byref(R_v2))
     if return_v2:
         return R, R_v2.value
     return R
 
 _difrate_electron_dEr_all = _crapidd.difrate_electron_dEr_all
-_difrate_electron_dEr_all.argtypes = [ctypes.c_double] * 4 + [_dbl_p] * 3
+_difrate_electron_dEr_all.argtypes = [ctypes.c_double] * 5 + [_dbl_p] * 3
 _difrate_electron_dEr_all.restype = ctypes.c_int
 
 _set_electron_w2_sign = _crapidd.set_electron_w2_sign
@@ -794,10 +798,10 @@ def w2_sign():
     return _electron_w2_sign_value()
 
 _difrate_electron_dEr_resp = _crapidd.difrate_electron_dEr_resp
-_difrate_electron_dEr_resp.argtypes = [ctypes.c_double] * 4 + [ctypes.c_int] + [_dbl_p] * 3
+_difrate_electron_dEr_resp.argtypes = [ctypes.c_double] * 5 + [ctypes.c_int] + [_dbl_p] * 3
 _difrate_electron_dEr_resp.restype = ctypes.c_int
 _difrate_electron_dEr_resp_target = _crapidd.difrate_electron_dEr_resp_target
-_difrate_electron_dEr_resp_target.argtypes = [ctypes.c_int] + [ctypes.c_double] * 4 + [ctypes.c_int] + [_dbl_p] * 3
+_difrate_electron_dEr_resp_target.argtypes = [ctypes.c_int] + [ctypes.c_double] * 5 + [ctypes.c_int] + [_dbl_p] * 3
 _difrate_electron_dEr_resp_target.restype = ctypes.c_int
 
 _electron_rate_errors = {1: "a needed atomic response W_j of the target has not been read (read_atomic_responses)",
@@ -805,24 +809,25 @@ _electron_rate_errors = {1: "a needed atomic response W_j of the target has not 
                             "depending on v_el^perp (write it with i >= 2)",
                          3: "wrong resp_mask", 4: "unknown target"}
 
-def difrate_electron_dEr_all(rhoDM, mDM, jchi, m_e, resp_mask=15, target="Xe"):
+def difrate_electron_dEr_all(rhoDM, mDM, jchi, m_e, resp_mask=15, target="Xe", delta=0.0):
     '''Returns k [GeV] (GRIDSIZE_K+1), E [GeV] (GRIDSIZE_K+1) and the per-shell
     dR/dE [events/kg/day/GeV] (n_shell x GRIDSIZE_K) for DM-electron scattering in the target
     ("Xe": 11 shells in the order of XE_SHELLS, "Ar": 5 shells in the order of AR_SHELLS).
-    resp_mask selects the terms R_j W_j (bit j-1 set: included; 15: all).'''
+    resp_mask selects the terms R_j W_j (bit j-1 set: included; 15: all). delta: DM mass
+    splitting m_chi2 - m_chi1 [keV] (0: elastic, < 0: exothermic), see difrate_electron.'''
     t = electron_target_index(target)
     n_shell = len(ELECTRON_TARGET_SHELLS[target])
     k = np.zeros(GRIDSIZE_K + 1)
     E = np.zeros(GRIDSIZE_K + 1)
     rate = np.zeros(n_shell * GRIDSIZE_K)
     if target != "Xe":
-        err = _difrate_electron_dEr_resp_target(t, rhoDM, mDM, jchi, m_e, int(resp_mask), k.ctypes.data_as(_dbl_p),
+        err = _difrate_electron_dEr_resp_target(t, rhoDM, mDM, jchi, m_e, delta, int(resp_mask), k.ctypes.data_as(_dbl_p),
                                                 E.ctypes.data_as(_dbl_p), rate.ctypes.data_as(_dbl_p))
     elif resp_mask == 15:
-        err = _difrate_electron_dEr_all(rhoDM, mDM, jchi, m_e, k.ctypes.data_as(_dbl_p),
+        err = _difrate_electron_dEr_all(rhoDM, mDM, jchi, m_e, delta, k.ctypes.data_as(_dbl_p),
                                         E.ctypes.data_as(_dbl_p), rate.ctypes.data_as(_dbl_p))
     else:
-        err = _difrate_electron_dEr_resp(rhoDM, mDM, jchi, m_e, int(resp_mask), k.ctypes.data_as(_dbl_p),
+        err = _difrate_electron_dEr_resp(rhoDM, mDM, jchi, m_e, delta, int(resp_mask), k.ctypes.data_as(_dbl_p),
                                          E.ctypes.data_as(_dbl_p), rate.ctypes.data_as(_dbl_p))
     if err != 0:
         raise RuntimeError("difrate_electron_dEr_all failed (error %i): %s"
@@ -854,7 +859,7 @@ _crapidd.crystal_responses_loaded.argtypes = [ctypes.c_int]
 _crapidd.crystal_responses_loaded.restype = ctypes.c_int
 _crapidd.crystal_unsupported_coeffs.argtypes = [_int_p]
 _crapidd.crystal_unsupported_coeffs.restype = ctypes.c_int
-_crapidd.difrate_electron_crystal.argtypes = [ctypes.c_int] + [ctypes.c_double] * 4 + [ctypes.c_int] * 2 + [_dbl_p] * 3
+_crapidd.difrate_electron_crystal.argtypes = [ctypes.c_int] + [ctypes.c_double] * 5 + [ctypes.c_int] * 2 + [_dbl_p] * 3
 _crapidd.difrate_electron_crystal.restype = ctypes.c_int
 
 _crystal_rate_errors = {1: "the crystal responses have not been read (read_crystal_responses)", 3: "wrong parts",
@@ -892,18 +897,19 @@ def crystal_unsupported_coeffs():
     return tuple(int(o) for o in ops[:n])
 
 
-def difrate_electron_crystal(rhoDM, mDM, jchi, m_e, screening=True, parts=3, target="Si"):
+def difrate_electron_crystal(rhoDM, mDM, jchi, m_e, screening=True, parts=3, target="Si", delta=0.0):
     '''
     Delta E [GeV] (CRYSTAL_NE), dR/dDelta E [events/kg/day/GeV] and its part from q > CRYSTAL_Q_EDGE_AME of the
     crystal target. screening: RPA screening of the density couplings c_1, c_11. parts: 1 density couplings,
     2 spin couplings (c_4, c_6, c_9, c_10: never screened, independent-particle response without local field
-    effects as in arXiv:2402.06817), 3 both.
+    effects as in arXiv:2402.06817), 3 both. delta: DM mass splitting m_chi2 - m_chi1 [keV] (0: elastic,
+    < 0: exothermic), see difrate_electron.
     '''
     t = crystal_target_index(target)
     E = np.zeros(CRYSTAL_NE)
     rate = np.zeros(CRYSTAL_NE)
     edge = np.zeros(CRYSTAL_NE)
-    err = _crapidd.difrate_electron_crystal(t, rhoDM, mDM, jchi, m_e, int(bool(screening)), int(parts),
+    err = _crapidd.difrate_electron_crystal(t, rhoDM, mDM, jchi, m_e, delta, int(bool(screening)), int(parts),
                                             E.ctypes.data_as(_dbl_p), rate.ctypes.data_as(_dbl_p),
                                             edge.ctypes.data_as(_dbl_p))
     if err != 0:
