@@ -7,6 +7,9 @@ The C reader does not accept comment lines, so the inputs of each table are list
 | File | Inputs |
 |---|---|
 | `halo_table_SHM.dat` | default table (`rapidd.halo_path`): SHM with the conventions of arXiv:2105.00599, v0 = 238, v_esc = 544 km/s, annual-average lab-frame speed (Earth velocity of March 9, Eq. 12) |
+| `halo_table_SHM_beta.dat` | SHM with the smooth cutoff of the `SHM_beta` profile, beta = 1 (the MadDM default `halo_beta`): `calc_halo(path, 'SHM_beta', beta=1.)`, other inputs as `halo_table_SHM.dat`; beta = 0 gives the SHM table |
+| `halo_table_Lisanti.dat` | `Lisanti` profile with k = 1.5: `calc_halo(path, 'Lisanti')`, other inputs as `halo_table_SHM.dat` |
+| `halo_table_SHM_1912.08204.dat` | SHM of arXiv:1912.08204: `rapidd.write_paper_halo(path)` (v0 = 220, v_esc = 544, v_E = 244 km/s) |
 | `halo_table_SHM_PICO60.dat` | SHM of the PICO-60 limit (arXiv:1902.04031, Sec. VI): `calc_halo(path, 'SHM', vesc=544, v0=220, ve=232)`, sharp cutoff |
 | `halo_table_SHM_OHare2021.dat` | SHM of the xenon neutrino fog (see below) |
 
