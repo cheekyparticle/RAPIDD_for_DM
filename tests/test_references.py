@@ -143,3 +143,39 @@ def test_ohare_halo_table_is_documented():
     for item in ("NeutrinoFog", "MeanInverseSpeed_SHM", "sig_v = 167", "v_esc = 533", "v_lab = 245.6",
                  "arXiv:2109.03116", "calc_halo"):
         assert item in section, item
+
+
+FOGS = {"Xe": ("XENONnT_S2only", "Essig2017"), "Si": ("DAMICM2025", "QCDark1"), "Ar": ("DarkSide50", "Catena2019")}
+
+
+@pytest.mark.parametrize("target", ["Xe", "Si", "Ar"])
+def test_electron_fog_references(target):
+    """Fog_e_Carew2023_<T>: heavy mediator, the SHM, the responses of the limit of the same target and efficiency 1
+    over the whole ionization signal, so the fog value is >= the limit reference at the same mass"""
+    name = "Fog_e_Carew2023_%s" % target
+    fog, (limit_ref, responses) = rf.REFERENCES[name], FOGS[target]
+    assert fog.target == target and fog.limits == ("e",) and fog.responses == responses
+    assert fog.halo == rapidd.halo_path and fog.signal == rf.REFERENCES[limit_ref].signal
+    assert "coarse reference" in fog.notes and "AMPSCI / DarkELF" in fog.notes and "arXiv:2312.04303" in fog.source
+    for m in (0.0123, 0.0873, 0.731, 7.31):
+        lim = rf.reference_table(limit_ref, "e", m)
+        assert rf.reference_table(name, "e", m) >= lim * (1. - 1e-3), m
+
+
+@pytest.mark.parametrize("target", ["Xe", pytest.param("Si", marks=pytest.mark.skipif(
+    not os.environ.get("RAPIDD_QCDARK1_DIR"), reason="QCDark1 responses not available")), "Ar"])
+def test_electron_fog_table_matches_live_computation(target):
+    name = "Fog_e_Carew2023_%s" % target
+    m0 = _first_nonzero_mass(name, "e")
+    for m in (1.3 * m0, 0.0123, 0.0873, 0.731, 7.31):
+        if m < m0:
+            continue
+        assert rf.reference_table(name, "e", m) == pytest.approx(rf.reference_per_sigma(name, "e", m), rel=1e-3), m
+
+
+@pytest.mark.parametrize("target", ["Xe", "Si", "Ar"])
+def test_electron_fog_header(target):
+    name = "Fog_e_Carew2023_%s" % target
+    with open(rf.reference_table_path(name)) as f:
+        header = "".join(line for line in f if line.startswith("#"))
+    assert "coarse reference" in header and "arXiv:2312.04303" in header and rf.REFERENCES[name].responses in header

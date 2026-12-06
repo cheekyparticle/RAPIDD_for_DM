@@ -110,7 +110,22 @@ def _ds50_counts(rate):
     return np.trapezoid(tot * ds50_window_efficiency(x), x)
 
 
-_ELECTRON_WINDOWS = {"XENONnT E_ER in [0.04, 0.7] keV": _xenonnt_counts,
+def _ionization_counts(rate):
+    """the whole ionization signal of an atomic target (n_e >= 1): the rate integrated over ln E (as
+    electron.total_rate_electron)"""
+    E, dRdE = np.asarray(rate['E']), np.asarray(rate['dRdE'])
+    return np.trapezoid(E * dRdE, np.log(E))
+
+
+def _crystal_ionization_counts(rate):
+    """the whole ionization signal of a crystal target: sum over Q >= 1 of R_Q (Ramanathan-Kurinsky 100 K yield)"""
+    from .electron import difrate_dQ
+    return float(np.sum(difrate_dQ(rate, Q_max=20)['dRdQ']))
+
+
+_ELECTRON_WINDOWS = {"n_e >= 1 (whole ionization signal)": _ionization_counts,
+                     "Q >= 1 (whole ionization signal)": _crystal_ionization_counts,
+                     "XENONnT E_ER in [0.04, 0.7] keV": _xenonnt_counts,
                      "DAMIC-M sum_Q eps_Q R_Q": _damicm_counts,
                      "DarkSide-50 4 - 170 e-": _ds50_counts}
 
@@ -127,6 +142,10 @@ WINDOWS = {
                         "(chiral_eft.pico60_counts)",
     "flat [1e-4, 200] keV": "efficiency 1 for 1e-4 < E_R < 200 keV (E_th, E_max of the runNuFloor_*.py scripts of "
                             "NeutrinoFog)",
+    "n_e >= 1 (whole ionization signal)": "efficiency 1 over the whole ionization signal: the rate integrated over "
+                                          "the electron recoil energy, all the shells of the responses",
+    "Q >= 1 (whole ionization signal)": "efficiency 1 over the whole ionization signal: sum_{Q >= 1} R_Q with the "
+                                        "Ramanathan-Kurinsky 100 K charge yield (Delta E from 1.1 to 50 eV)",
     "XENONnT E_ER in [0.04, 0.7] keV": "E_ER = E_e + E_deexcitation of the shell in [0.04, 0.7] keV_ee, efficiency 1 "
                                        "(the ER signal efficiency has not been reported yet by XENONnT)",
     "DAMIC-M sum_Q eps_Q R_Q": "sum_{Q=2,3,4} eps_Q R_Q, eps_Q = 0.38, 0.65, 0.79 (pattern efficiencies), R_Q with the "
@@ -199,6 +218,22 @@ REFERENCES.update({
         source="arXiv:2207.11968", mass_range=_DME_MASSES),
 })
 ELECTRON_REFERENCES = ("XENONnT_S2only", "DAMICM2025", "DarkSide50")
+
+# DM-electron neutrino fogs of B. Carew, A. R. Caddell, T. N. Maity, C. A. J. O'Hare, arXiv:2312.04303 (heavy
+# mediator, SHM of arXiv:2105.00599, the paper's ref. 100): coarse references with the responses of the limit of the
+# same target, efficiency 1 over the whole ionization signal
+for _target, _responses, _experiment in (("Xe", "Essig2017", "XENONnT"), ("Si", "QCDark1", "DAMIC-M"),
+                                         ("Ar", "Catena2019", "DarkSide-50")):
+    _name = "Fog_e_Carew2023_%s" % _target
+    REFERENCES[_name] = Reference(
+        name=_name, target=_target, limits=("e",), signal={"e": _DME_SIGNAL}, responses=_responses, halo=_LZ_HALO,
+        window="Q >= 1 (whole ionization signal)" if _target == "Si" else "n_e >= 1 (whole ionization signal)",
+        notes="coarse reference: responses of the %s limit (%s%s), not the AMPSCI / DarkELF responses of "
+              "arXiv:2312.04303" % (_experiment, _responses,
+                                    ", QCDark1 quadrature and Ramanathan-Kurinsky 100 K yield" if _target == "Si"
+                                    else ", all the tabulated shells"),
+        source="arXiv:2312.04303", mass_range=_DME_MASSES)
+FOG_E_REFERENCES = ("Fog_e_Carew2023_Xe", "Fog_e_Carew2023_Si", "Fog_e_Carew2023_Ar")
 
 # references that reuse the inputs of another one
 ALIASES = {"XLZD": "LZ2024"}
