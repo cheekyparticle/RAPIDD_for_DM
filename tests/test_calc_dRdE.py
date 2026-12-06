@@ -138,7 +138,7 @@ def test_rate_targets_are_computed_not_written(tmp_path):
     res = DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "ar"), targets=["ar"],
                                rate_targets=["xe", "si", "ar"], halo_path=rapidd.halo_path)
     full = DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "all"), targets=["xe", "si", "ar"],
-                                halo_path=rapidd.halo_path)
+                                rate_targets=(), halo_path=rapidd.halo_path)
     assert sorted(os.listdir(tmp_path / "ar")) == ["dRdE_electron.dat"]
     with open(tmp_path / "ar" / "dRdE_electron.dat") as f:
         header = f.readline()
@@ -152,6 +152,8 @@ def test_rate_targets_are_computed_not_written(tmp_path):
     assert set(res['rates']['Xe']['dRdE_shell']) == set(rapidd.XE_SHELLS)
     assert all(len(v) == len(res['rates']['Xe']['E']) for v in res['rates']['Xe']['dRdE_shell'].values())
     assert res['rates']['Si']['target'] == "Si" and res['rates']['Si']['dRdE'].any()
-    # without rate_targets: only the targets
+    # rate_targets = (): the rates of the targets only; None (default): no rates
     assert set(DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "ar"), targets=["ar"],
-                                    halo_path=rapidd.halo_path)['rates']) == {"Ar"}
+                                    rate_targets=(), halo_path=rapidd.halo_path)['rates']) == {"Ar"}
+    assert 'rates' not in DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "ar"), targets=["ar"],
+                                               halo_path=rapidd.halo_path)
