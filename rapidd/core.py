@@ -188,9 +188,18 @@ _read_halo.argtypes = [ctypes.c_char_p]
 _read_halo.restype = ctypes.c_void_p 
 halo_path = os.path.join(base_dir, '../lib/halo_table/halo_table_SHM.dat')
 
+_LOADED_HALO = [None]
+
+
 def read_halo(path = halo_path):
     _read_halo(path.encode())
+    _LOADED_HALO[0] = path
     return
+
+
+def loaded_halo():
+    '''Path of the halo table loaded with read_halo (None if no table was loaded from Python)'''
+    return _LOADED_HALO[0]
 
 # MadDM card entries of the halo velocity distribution -> calc_halo arguments (with the calc_halo defaults,
 # except beta = 1, the smooth cutoff, as the MadDM default of halo_beta). The same entries define the

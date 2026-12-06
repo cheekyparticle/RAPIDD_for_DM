@@ -46,46 +46,29 @@ def _chiral_rates(rhoDM, dmmass, energies, couplings, targets=NUCLEAR_TARGET_NAM
             for target in targets}
 
 
-def equivalent_sigma_mdm(card, alphaq, dmmass, halo_path=halo_path):
-    '''DM-nucleon cross sections [cm^2] equivalent to the MadDM model in LZ (rapidd.chiral_eft.equivalent_sigma),
-    to be compared with the published LZ (and XLZD) SI, SD-n and SD-p limits: sigmaN_SI_eq, sigmaN_SD_n_eq,
-    sigmaN_SD_p_eq. The couplings are those of alpha_map.chiral_couplings_mdm (Dirac DM, j_chi = 1/2) and the
-    expected LZ signal of the model is computed with the chiral EFT structure factors and the halo table halo_path
-    (the halo of the card), whatever the nuclear model of the saved spectra, while the reference models of the
-    published curves use the standard SHM of the LZ analysis (core.halo_path): sigma_eq includes the effect of the
-    halo of the card. Leaves loaded the halo table halo_path.'''
-    from .alpha_map import chiral_couplings_mdm
-    from .chiral_eft import equivalent_sigma
-    from .core import halo_path as standard_halo_path
-    sig = equivalent_sigma(chiral_couplings_mdm(card, alphaq, dmmass), dmmass, halo=halo_path,
-                           reference_halo=standard_halo_path)
-    return {'sigmaN_%s_eq' % k: float(v) for k, v in sig.items()}
-
-
-
-def rescaling_inputs_mdm(card, alphaq, dmmass, experiments=("LZ", "PICO"), halo_path=halo_path):
-    '''Inputs of the rescaled DM-nucleon limits of MadDM, per experiment ('LZ': xenon, LZ 2024 efficiency, also used
-    for the XLZD projection; 'PICO': 19F, step efficiency at 3.29 keV): {experiment: {'sigma_eq': {curve: sigma_eq
-    [cm^2]}, 'curves': published curves ordered by preference (rapidd.chiral_eft.preferred_curves), 'si_fraction':
-    fraction of the expected signal of the model from its SI couplings, N_SI / (N_SI + N_SD) (nan without signal)}}.
-    sigma_eq is the
-    cross section of the reference model of each curve with the same expected signal as the model
-    (rapidd.chiral_eft.experiment_counts; 0: no signal, nan: no signal of the reference model), so that
-    R = sigma_eq / sigma_lim and the limit on a cross section sigma_X of the model is sigma_X / R. The model uses
-    the halo table halo_path (the halo of the card), the reference models the signal model and the halo of the
-    published curves (rapidd.chiral_eft.REFERENCE_MODELS and REFERENCE_HALOS: LZ Helm / HMS with the SHM of
-    arXiv:2105.00599, core.halo_path; PICO-60 one-body Fitz2012 with the SHM of arXiv:1902.04031).
+def nucleon_counts_mdm(card, alphaq, dmmass, references=("LZ2024", "PICO60"), halo_path=halo_path):
+    '''Inputs of the ratios R = N_model / N_ref(sigma) of the DM-nucleon limits of MadDM, per reference
+    (rapidd.references: 'LZ2024', xenon with the LZ 2024 efficiency, also used for XLZD; 'PICO60', 19F with the
+    step efficiency at 3.29 keV): {reference: {'model', 'SI', 'SD', 'SD_p_only', 'SD_n_only' (expected signal of the
+    model [events/kg/day] at rho = 0.3 GeV/cm^3, rapidd.chiral_eft.model_counts), 'ref_per_sigma': {limit: N_ref/
+    sigma [events/kg/day per cm^2] of the shipped table (rapidd.references.reference_table)}, 'limits': the limits
+    ordered by preference (rapidd.chiral_eft.preferred_limits), 'si_fraction': N_SI / (N_SI + N_SD) (nan without
+    signal)}}. The couplings are those of alpha_map.chiral_couplings_mdm (Dirac DM, j_chi = 1/2); the model uses
+    the halo table halo_path (the halo of the card), the reference tables the inputs of the collaboration.
     Leaves loaded the halo table halo_path.'''
     from .alpha_map import chiral_couplings_mdm
-    from .chiral_eft import experiment_counts, equivalent_sigma_from_counts, preferred_curves
+    from .chiral_eft import model_counts, preferred_limits
+    from .references import REFERENCES, reference_table, resolve
     couplings = chiral_couplings_mdm(card, alphaq, dmmass)
     out = {}
-    for exp in experiments:
-        counts = experiment_counts(couplings, dmmass, exp, halo=halo_path, reference_halo="published")
-        out[exp] = {'sigma_eq': {k: float(v) for k, v in equivalent_sigma_from_counts(counts).items()},
-                    'curves': preferred_curves(counts),
-                    'si_fraction': float(counts['SI'] / counts['model']) if counts['model'] > 0. else float('nan')}
+    for ref in references:
+        counts = model_counts(couplings, dmmass, ref, halo=halo_path)
+        counts['ref_per_sigma'] = {k: reference_table(ref, k, dmmass) for k in REFERENCES[resolve(ref)].limits}
+        counts['limits'] = preferred_limits(counts, ref)
+        counts['si_fraction'] = float(counts['SI'] / counts['model']) if counts['model'] > 0. else float('nan')
+        out[ref] = counts
     return out
+
 
 def DDrate_save(card, alphaq, dmmass, output_path, targets=NUCLEAR_TARGET_NAMES, halo_path=halo_path,
                 modulation=False, modulation_halo_dir=None, day_bins=12, verbose=False,

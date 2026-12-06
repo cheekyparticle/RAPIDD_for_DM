@@ -51,13 +51,12 @@ The DM-nucleus rate per unit target mass is dR/dE_R = rho/(2 pi m_chi) [|F_SI|^2
 App. D), with the halo table currently loaded in RAPIDD (read_halo). The couplings are in GeV^-2 (c^M = f_N of
 RAPIDD's O_1 coefficient, sigma_SI^N = mu_N^2 c^2 / pi).
 
-equivalent_sigma gives the DM-nucleon cross sections equivalent to a model in LZ (same expected number of events
-as the reference model of each published LZ limit), to be compared directly with the published curves.
-experiment_counts gives the expected signals of the model and of the reference models of LZ (xenon) and PICO-60
-(19F, step efficiency at 3.29 keV), from which R = sigma_eq/sigma_lim and the limits rescaled to the model
-sigma_X/R (preferred_curves chooses the published curve closest to the signal of the model). The reference model
-of each curve uses the signal model of the collaboration (REFERENCE_MODELS: Helm and HMS for LZ, the one-body
-NREFT responses of arXiv:1203.3542 for PICO-60) and, with reference_halo='published', its halo (REFERENCE_HALOS).
+model_counts gives the expected signal of a model in the efficiency or window of a DM-nucleon reference of
+rapidd.references (LZ 2024: xenon; PICO-60: 19F, step efficiency at 3.29 keV), split into its SI and SD parts;
+with N_ref/sigma of the shipped reference tables (rapidd.references.reference_table) it gives the ratio
+R = N_model / N_ref(sigma_lim) and the limits rescaled to the model sigma_X/R (preferred_limits chooses the
+published limit closest to the signal of the model). reference_spectrum is the reference signal model of each
+limit (Helm and HMS for LZ, the one-body NREFT responses of arXiv:1203.3542 for PICO-60).
 
 Not included: the velocity-suppressed terms xi_5, xi_8, xi_11 of HKMS Eq. 1 (O_5, O_8, O_11: for the SS, VV,
 AA and TT couplings only O_5 from VV appears, suppressed by (q v / m_chi)^2 < 1e-6), the spin-2 couplings,
@@ -778,12 +777,9 @@ def difrate_chiral_band(rhoDM, mDM, ER, couplings, target="Xe", jchi=0.5, sd_mod
 
 
 ########################################################################################
-# Equivalent DM-nucleon cross sections for the LZ limits
+# Reference signal models and windows of the DM-nucleon limits (the registry is rapidd.references)
 ########################################################################################
 LZ24_EFF_PATH = os.path.join(base_dir, '..', 'lib', 'efficiency_tables', 'LZ_NR_2024.dat')
-# reference cross section of the equivalent cross sections (sigma_eq does not depend on it)
-SIGMA_REF = 1e-40   # cm^2
-EQUIVALENT_SIGMA_KEYS = ("SI", "SD_n", "SD_p")
 
 
 def helm_form_factor_sq(q, A):
@@ -818,42 +814,23 @@ def _lz24_efficiency():
 
 def lz_counts(spectrum_fn):
     """Integral of spectrum_fn(E [keV]) times the LZ 2024 NR efficiency (lib/efficiency_tables/LZ_NR_2024.dat):
-    proportional to the expected LZ signal (exposure and density cancel in the ratios)"""
+    the expected LZ signal per unit exposure [events/kg/day for spectrum_fn in events/kg/day/keV]"""
     E, eff = _lz24_efficiency()
     return np.trapezoid(spectrum_fn(E) * eff, E)
 
 
-def _reference_couplings(mDM, sigma_ref=SIGMA_REF):
-    """O_1 / O_4 coefficients [GeV^-2] of the reference models at sigma_ref [cm^2]: isoscalar SI (nucleon mass
+def _reference_couplings(mDM, sigma):
+    """O_1 / O_4 coefficients [GeV^-2] of the reference models at sigma [cm^2]: isoscalar SI (nucleon mass
     (m_p + m_n)/2), neutron-only and proton-only SD (sigma_SI = mu_N^2 c^2/pi, sigma_SD = 3 mu_N^2 c^2/(16 pi))"""
-    s = sigma_ref / GEV2_TO_CM2
+    s = sigma / GEV2_TO_CM2
     mu = lambda m: mDM * m / (mDM + m)
     return (np.sqrt(np.pi * s) / mu(mnucleon), np.sqrt(16. * np.pi * s / 3.) / mu(mneutron),
             np.sqrt(16. * np.pi * s / 3.) / mu(mproton))
 
 
-# DM-nucleon experiments of the rescaled limits: target, published curves (reference models) in the default order
-EXPERIMENTS = {"LZ": ("Xe", ("SI", "SD_n", "SD_p")),
-               "PICO": ("F", ("SD_p",))}
-# Signal model of each published curve, i.e. the reference model of R (reference_spectrum), as used by the
-# collaboration to derive the limit:
-#   'Helm'     isoscalar O_1 with the Helm form factor (difrate_helm_SI);
-#   'HMS2020'  axial-vector coupling to one nucleon, HMS central structure factors with the two-body currents
-#              (difrate_chiral);
-#   'Fitz2012' O_4 on one nucleon with the one-body NREFT responses of arXiv:1203.3542 (rapidd.difrate_dER with
-#              basis 'Fitz2012', i.e. Sigma' + Sigma'').
-# LZ 2024 (arXiv:2410.17036): Helm for SI and HMS for SD. PICO-60 (arXiv:1902.04031, Sec. VI): "the sum of the
-# Sigma' and Sigma'' terms" of Table 1 of arXiv:1203.3542 for SD, with the dmdd package. The Fitz2012 fits of 19F
-# are accurate up to the largest recoil of the halo (~250 keV, y = (q b/2)^2 < 0.18): within 0.3% of Anand2013.
-REFERENCE_MODELS = {"LZ": {"SI": "Helm", "SD_n": "HMS2020", "SD_p": "HMS2020"},
-                    "PICO": {"SD_p": "Fitz2012"}}
-# Halo table of the published curves (reference_halo='published' in experiment_counts; rho = 0.3 GeV/cm^3 for all):
-#   LZ: SHM with the conventions of arXiv:2105.00599 (core.halo_path: v0 = 238, vesc = 544 km/s, annual-average
-#       lab-frame speed);
-#   PICO-60: SHM of arXiv:1902.04031, Sec. VI (v0 = 220, vesc = 544, vEarth = 232 km/s, sharp cutoff), the table
-#       lib/halo_table/halo_table_SHM_PICO60.dat = core.calc_halo(path, 'SHM', vesc=544, v0=220, ve=232).
+# Halo of the PICO-60 limit: the SHM of arXiv:1902.04031, Sec. VI (v0 = 220, vesc = 544, vEarth = 232 km/s, sharp
+# cutoff), lib/halo_table/halo_table_SHM_PICO60.dat = core.calc_halo(path, 'SHM', vesc=544, v0=220, ve=232)
 PICO60_HALO_PATH = os.path.join(base_dir, '..', 'lib', 'halo_table', 'halo_table_SHM_PICO60.dat')
-REFERENCE_HALOS = {"LZ": halo_path, "PICO": PICO60_HALO_PATH}
 # PICO-60 C3F8 (arXiv:1902.04031): Seitz threshold of the 2017 run. The nucleation efficiencies are published only
 # as a figure: the efficiency is approximated by a step (1 above the threshold, 0 below)
 PICO60_THRESHOLD = 3.29     # keV
@@ -866,8 +843,8 @@ def pico60_efficiency(E):
 
 
 def pico60_counts(spectrum_fn):
-    """Integral of spectrum_fn(E [keV]) above the PICO-60 threshold (step efficiency): proportional to the expected
-    PICO-60 signal on 19F"""
+    """Integral of spectrum_fn(E [keV]) above the PICO-60 threshold (step efficiency): the expected PICO-60 signal
+    on 19F per unit exposure"""
     E = np.geomspace(PICO60_THRESHOLD, _PICO60_EMAX, 600)
     return np.trapezoid(spectrum_fn(E), E)
 
@@ -892,18 +869,24 @@ def difrate_nreft_O4(rhoDM, mDM, ER, c, nucleon, target="F", basis="Fitz2012", j
     return jchi * (jchi + 1.) / 0.75 * rate
 
 
-def reference_spectrum(experiment, curve, mDM, sigma_ref=SIGMA_REF, jchi=0.5, rhoDM=0.3):
-    """dR/dE_R(E [keV]) of the reference model of a published curve of experiment at the DM-nucleon cross section
-    sigma_ref [cm^2], with the signal model of the collaboration (REFERENCE_MODELS) and the normalizations of
-    _reference_couplings (sigma_SI = mu_N^2 c^2/pi, sigma_SD = 3 mu_N^2 c^2/(16 pi)); the halo is the loaded one"""
-    target = EXPERIMENTS[experiment][0]
-    model = REFERENCE_MODELS[experiment][curve]
-    c_si, c_n, c_p = _reference_couplings(mDM, sigma_ref)
-    if curve == "SI":
+def reference_spectrum(reference, limit, mDM, sigma, jchi=0.5, rhoDM=0.3):
+    """dR/dE_R(E [keV]) of the reference signal model of a DM-nucleon limit (rapidd.references.REFERENCES[reference]
+    .signal[limit]) at the DM-nucleon cross section sigma [cm^2], with the normalizations of _reference_couplings
+    (sigma_SI = mu_N^2 c^2/pi, sigma_SD = 3 mu_N^2 c^2/(16 pi)); the halo is the loaded one. Signal models:
+      'Helm'     isoscalar O_1 with the Helm form factor (difrate_helm_SI);
+      'HMS2020'  axial-vector coupling to one nucleon, HMS central structure factors with the two-body currents
+                 (difrate_chiral);
+      'Fitz2012' O_4 on one nucleon with the one-body NREFT responses of arXiv:1203.3542 (rapidd.difrate_dER with
+                 basis 'Fitz2012', i.e. Sigma' + Sigma'')."""
+    from .references import REFERENCES, resolve
+    ref = REFERENCES[resolve(reference)]
+    target, model = ref.target, ref.signal[limit]
+    c_si, c_n, c_p = _reference_couplings(mDM, sigma)
+    if limit == "SI":
         if model != "Helm":
             raise ValueError("unknown SI reference model %s" % model)
         return lambda E: difrate_helm_SI(rhoDM, mDM, E, c_si, target)
-    c, nucleon = (c_p, "p") if curve == "SD_p" else (c_n, "n")
+    c, nucleon = (c_p, "p") if limit == "SD_p" else (c_n, "n")
     if model == "HMS2020":
         aA = (c, 0.) if nucleon == "p" else (0., c)
         return lambda E: difrate_chiral(rhoDM, mDM, E, ChiralCouplings(c4A=aA), target, jchi=jchi)
@@ -912,113 +895,52 @@ def reference_spectrum(experiment, curve, mDM, sigma_ref=SIGMA_REF, jchi=0.5, rh
     raise ValueError("unknown SD reference model %s" % model)
 
 
-def experiment_counts(couplings, mDM, experiment="LZ", jchi=0.5, sigma_ref=SIGMA_REF, halo=None, reference_halo=None):
+def model_counts(couplings, mDM, reference, jchi=0.5, halo=None):
     """
-    Expected signal (up to the exposure, at rho = 0.3 GeV/cm^3) of the model and of the reference models of the
-    published curves of a DM-nucleon experiment:
-      'LZ'   : xenon, LZ 2024 NR efficiency (lz_counts); curves SI, SD_n, SD_p (also used for the XLZD projection);
-      'PICO' : 19F, step efficiency at the 3.29 keV threshold (pico60_counts); curve SD_p.
-    N_model is the chiral EFT rate of the full model (difrate_chiral) with the halo table halo (the one loaded with
-    read_halo if None). N_ref is the rate of the reference model of each curve with the signal model of the
-    collaboration (REFERENCE_MODELS, reference_spectrum: LZ Helm / HMS, PICO-60 one-body Fitz2012) and the halo table
-    reference_halo: the same as N_model if None, the halo of the published curve (REFERENCE_HALOS) if 'published',
-    or a path.
+    Expected signal of the model per unit exposure [events/kg/day] at rho = 0.3 GeV/cm^3, in the efficiency or
+    window of a DM-nucleon reference (rapidd.references.window_counts): the chiral EFT rate of the full model
+    (difrate_chiral) with the halo table halo (the one loaded with read_halo if None; it is left loaded).
 
     Returns {'model': N_model, 'SI': N of the SI couplings only, 'SD': N of the SD couplings only (N_model = SI + SD),
     'SD_p_only', 'SD_n_only': N of the SD couplings with only the proton / only the neutron coupling (0 without SD
-    couplings), 'ref': {curve: N_ref(sigma_ref)}, 'sigma_ref': sigma_ref, 'experiment': experiment}.
+    couplings)}. With the reference counts per unit cross section of the published limit (rapidd.references.
+    reference_table), R = N_model / (sigma_lim N_ref/sigma) is the expected signal of the model over the signal at
+    the limit, and the limit on any cross section sigma_X of the model is sigma_X / R.
     """
     from .core import read_halo
-    if experiment not in EXPERIMENTS:
-        raise ValueError("experiment must be one of %s" % list(EXPERIMENTS))
-    if reference_halo == "published":
-        reference_halo = REFERENCE_HALOS[experiment]
-    target, curves = EXPERIMENTS[experiment]
-    counts = lz_counts if experiment == "LZ" else pico60_counts
+    from .references import REFERENCES, resolve, window_counts
+    name = resolve(reference)
+    target = REFERENCES[name].target
     rho = 0.3
     if halo is not None:
         read_halo(halo)
 
     def n_of(c):
-        return counts(lambda E: difrate_chiral(rho, mDM, E, c, target, jchi=jchi))
+        return float(window_counts(name, lambda E: difrate_chiral(rho, mDM, E, c, target, jchi=jchi)))
 
-    out = {"experiment": experiment, "sigma_ref": sigma_ref, "SD_p_only": 0., "SD_n_only": 0.}
+    out = {"SD_p_only": 0., "SD_n_only": 0.}
     out["SI"] = n_of(couplings.si_only()) if couplings.has_si else 0.
     out["SD"] = n_of(couplings.sd_only()) if couplings.has_sd else 0.
     out["model"] = out["SI"] + out["SD"]
     if couplings.has_sd:
         out["SD_p_only"] = n_of(ChiralCouplings(c4A=(couplings.c4A[0], 0.), c4T=(couplings.c4T[0], 0.)))
         out["SD_n_only"] = n_of(ChiralCouplings(c4A=(0., couplings.c4A[1]), c4T=(0., couplings.c4T[1])))
-    if reference_halo is not None:
-        read_halo(reference_halo)
-    try:
-        out["ref"] = {k: counts(reference_spectrum(experiment, k, mDM, sigma_ref, jchi, rho)) for k in curves}
-    finally:
-        # leave loaded the halo of the model
-        if reference_halo is not None and halo is not None:
-            read_halo(halo)
     return out
 
 
-def equivalent_sigma_from_counts(counts):
-    """{curve: sigma_eq = sigma_ref N_model / N_ref [cm^2]} of experiment_counts: 0 for a model without signal, nan
-    if the reference model has no signal (DM mass below threshold, or j_chi = 0 for SD)"""
-    out = {}
-    for k, n_ref in counts["ref"].items():
-        if not n_ref > 0.:
-            out[k] = np.nan
-        elif not counts["model"] > 0.:
-            out[k] = 0.
-        else:
-            out[k] = counts["sigma_ref"] * counts["model"] / n_ref
-    return out
-
-
-def preferred_curves(counts):
-    """Published curves of the experiment ordered by preference: first the one whose reference model is closest to
-    the signal of the model (SI if N_SI >= N_SD, otherwise SD_p or SD_n by the larger of the p-only and n-only SD
-    counts), then the others in the order SI, SD_n, SD_p (fallback when the first curve has no limit at the mass)"""
-    curves = EXPERIMENTS[counts["experiment"]][1]
+def preferred_limits(counts, reference):
+    """Published limits of the reference ordered by preference: first the one whose reference model is closest to
+    the signal of the model (counts of model_counts: SI if N_SI >= N_SD, otherwise SD_p or SD_n by the larger of the
+    p-only and n-only SD counts), then the others in the order of the reference (fallback when the first limit has
+    no value at the mass)"""
+    from .references import REFERENCES, resolve
+    limits = REFERENCES[resolve(reference)].limits
     if counts["SI"] >= counts["SD"]:
         first = "SI"
     elif counts["SD_p_only"] > counts["SD_n_only"]:
         first = "SD_p"
     else:
         first = "SD_n"
-    if first not in curves:
-        return tuple(curves)
-    return (first,) + tuple(k for k in curves if k != first)
-
-
-def equivalent_sigma(couplings, mDM, jchi=0.5, sigma_ref=SIGMA_REF, halo=None, reference_halo=None):
-    """
-    DM-nucleon cross sections [cm^2] equivalent to the model in LZ, one per published LZ limit:
-
-      sigma_eq = sigma_ref N_model / N_ref(sigma_ref),
-
-    with N the expected LZ signal (spectrum times the LZ 2024 NR efficiency, lz_counts) at the same DM mass and
-    density. N_model uses the halo table halo (the table loaded with read_halo if None), N_ref the halo table
-    reference_halo (the same as N_model if None): the published curves assume the standard SHM (core.halo_path),
-    so with reference_halo = core.halo_path sigma_eq includes the effect of a different halo of the model.
-      N_model : the full model (SI + SD, protons and neutrons, all the xenon isotopes), chiral EFT with HKMS (SI)
-                and the HMS central structure factors (SD);
-      N_ref   : the reference model of each published curve at the cross section sigma_ref:
-                'SI'   isoscalar O_1 with the Helm form factor (sigma = mu_N^2 c^2/pi, mu_N with (m_p + m_n)/2),
-                'SD_n' neutron-only axial-vector coupling, HMS central with two-body currents (mu_n),
-                'SD_p' proton-only axial-vector coupling, HMS central with two-body currents (mu_p),
-                with the same j_chi as the model.
-    sigma_eq is compared directly with the published curve: the model is excluded if sigma_eq > sigma_lim.
-
-    sigma_eq does not depend on sigma_ref nor on the density. N_model is not split into SI and SD: LZ sees the
-    sum, so a model with SI and SD couplings has an SI sigma_eq that includes the SD signal (and vice versa),
-    which is correct and conservative with respect to splitting the signal. The proton-neutron interference
-    (e.g. the cancellation of the SI signal at f_n/f_p = -Z/(A-Z)) and the two-body currents are included.
-    The comparison is exact when the recoil spectrum of the model has the same shape as the reference one (the LZ
-    likelihood then depends only on the normalization): this holds to a good approximation for standard SI and SD
-    couplings, while for q- or v-dependent operators and light mediators it is an approximation (still better
-    than comparing sigma_p and sigma_n separately).
-
-    Returns {'SI': ..., 'SD_n': ..., 'SD_p': ...}: 0 for a model without signal, nan if the reference model has no
-    signal in LZ (DM mass below threshold, or j_chi = 0 for SD).
-    """
-    return equivalent_sigma_from_counts(experiment_counts(couplings, mDM, "LZ", jchi, sigma_ref, halo, reference_halo))
+    if first not in limits:
+        return tuple(limits)
+    return (first,) + tuple(k for k in limits if k != first)
