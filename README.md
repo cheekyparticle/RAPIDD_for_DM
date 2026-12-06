@@ -201,7 +201,8 @@ limit = rapidd.electron_limit(signal, coupling=1e-5)     # 90% CL on g/Lambda
 | `set_w2_sign`, `w2_sign` | sign convention of $W_2$ ("Liang", default, or "Catena") |
 | `set_er_energy_convention`, `er_energy_convention` | energy of the XENON1T response: $E_e$ + de-excitation photon ("electron", default) or $E_e + E_b$ ("deposited") |
 | `dm_response_electron` | DM responses $R_j$ (legacy normalization, used by MadDM for `sigma_e`) |
-| `dme_halo_ratio`, `dme_limit_signal`, `DME_REFERENCE_HALOS` | published XENONnT, DAMIC-M, DarkSide-50 limits taken to another halo |
+| `difrate_electron(..., responses=...)`, `use_responses` | response options: Xe `"Catena2019"` (default) or `"Essig2017"` ($W_1$ only); Si `"QCDark2"` (default) or `"QCDark1"` (not shipped, `RAPIDD_QCDARK1_DIR`) |
+| `ds50_mean_electrons`, `ds50_window_efficiency` | DarkSide-50 ionization response of electronic recoils |
 
 #### Silicon (crystal target)
 
@@ -222,14 +223,28 @@ per_Q = rapidd.difrate_dQ(rate)                                     # Q, dRdQ [e
 
 The QCDark2 heavy- and light-mediator rates are reproduced to $10^{-5}$ with the same quadrature, and within 0.4% (2.6% at 1 MeV) for the total rate and the rate per electron-hole pair with the log-log interpolation in $q$ of RAPIDD (`tests/test_electron_silicon.py`). `examples/damicm_dme_limit_rapidd.py` rescales the DAMIC-M limit (QCDark1 with analytic screening) to this response (`lib/experiments/DAMIC-M/DAMIC-M_2025_DMe_heavy_QCDark_RAPIDD.dat`).
 
-#### Published heavy-mediator limits and the halo
+#### Response options
 
-The published $\bar\sigma_e$ limits of XENONnT, DAMIC-M and DarkSide-50 assume the SHM of [arXiv:2105.00599](https://arxiv.org/abs/2105.00599) ($v_0 = 238$, $v_\text{esc} = 544$ km/s, $\rho = 0.3$ GeV/cm$^3$), the default table `rapidd.halo_path` (`DME_REFERENCE_HALOS`). `dme_halo_ratio(experiment, mDM, halo)` gives $S(\text{halo of the limit})/S(\text{halo})$, the factor that takes a limit to the halo table `halo`, with $S$ the heavy-mediator signal of RAPIDD in the signal window of the experiment (`dme_limit_signal`): XENONnT, $E_e$ plus the de-excitation photon in [0.04, 0.7] keV (5 outer shells, no efficiency); DAMIC-M, $\sum_{Q=2}^{4}\epsilon_Q R_Q$ with the pattern efficiencies 0.38, 0.65, 0.79; DarkSide-50, 4 - 170 electrons, with the deposited energy converted by the DarkSide-50 ionization response ([arXiv:2107.08087](https://arxiv.org/abs/2107.08087): Thomas-Imel box model of Eq. 6, Fano factor 0.10; `ds50_mean_electrons`, `ds50_window_efficiency`). It is the DM-electron analogue of `reference_halo="published"` in `experiment_counts`. The ratio is mostly set by the end point of the spectrum: near the lowest masses of each limit it depends on the threshold (XENONnT at 40 - 60 MeV, DarkSide-50 at 14 - 30 MeV, where a Fano factor 0.3 changes it by up to 25%).
+`difrate_electron(..., responses=...)` selects the atomic or crystal responses by name; the tables are re-read when another option was loaded (`use_responses`), and an option with $W_1$ only raises `ValueError` when a coupling needs $W_2 \dots W_5$.
 
-```python
-rapidd.calc_halo('Lisanti.dat', profile='Lisanti', k_lisanti=1.5)
-rapidd.dme_halo_ratio("XENONnT", 0.1, 'Lisanti.dat')     # 1.23: the limit is 23% weaker for this halo
-```
+| option | target | responses |
+|---|---|---|
+| `Catena2019` (default) | Xe, Ar | $W_1 \dots W_4$ of [arXiv:1912.08204](https://arxiv.org/abs/1912.08204) (`lib/atomic_responses`) |
+| `Essig2017` | Xe | $W_1 = |f_\text{ion}|^2$ of [arXiv:1703.00910](https://arxiv.org/abs/1703.00910) (and arXiv:1206.2644), the tables of wimprates v0.5.0 used by XENONnT, shells 3p - 5p (`lib/atomic_responses/Essig2017`, MIT licence) |
+| `QCDark2` (default) | Si | RPA dielectric function of QCDark2 (`lib/crystal_responses`) |
+| `QCDark1` | Si | the QCDark1 form factor of [arXiv:2306.14944](https://arxiv.org/abs/2306.14944) with the analytic MTF screening, used by DAMIC-M. QCDark has no licence, so the form factor is not shipped: `lib/crystal_responses/generate/qcdark1_to_rapidd.py` converts a local copy of `results/Si_final.hdf5` (github.com/asingal14/QCDark, commit efdb7d1) and `RAPIDD_QCDARK1_DIR` points to the tables |
+
+#### Published heavy-mediator limits
+
+The references `XENONnT_S2only` ([arXiv:2601.11296](https://arxiv.org/abs/2601.11296)), `DAMICM2025` ([arXiv:2503.14617](https://arxiv.org/abs/2503.14617)) and `DarkSide50` ([arXiv:2207.11968](https://arxiv.org/abs/2207.11968)) of `rapidd.references` give $N_\text{ref}/\bar\sigma_e$ of the published limits (heavy mediator, $F_\text{DM} = 1$, SHM of [arXiv:2105.00599](https://arxiv.org/abs/2105.00599)) in `lib/reference_counts/`, with the responses and the signal window of each collaboration; `window_counts(reference, rate)` integrates any `difrate_electron` rate of the same target in the same window, so that $R = N_\text{model}/N_\text{ref}(\bar\sigma_e^\text{lim})$.
+
+| reference | responses | window |
+|---|---|---|
+| `XENONnT_S2only` | `Essig2017` (5 outer shells, as wimprates) | $E_e$ plus the de-excitation photon in [0.04, 0.7] keV, efficiency 1: the ER signal efficiency has not been reported yet by XENONnT, to be updated when it is |
+| `DAMICM2025` | `QCDark1` with the quadrature of QCDark1 (Simpson on the $q$ grid; `qcdark1_reference_rate`) | $\sum_{Q=2}^{4}\epsilon_Q R_Q$, $\epsilon_Q = 0.38, 0.65, 0.79$, Ramanathan-Kurinsky 100 K yield |
+| `DarkSide50` | `Catena2019` (the argon $W_1$ of arXiv:1802.06998 used by the collaboration) | 4 - 170 electrons, with the DarkSide-50 ionization response ([arXiv:2107.08087](https://arxiv.org/abs/2107.08087): Thomas-Imel box model of Eq. 6, Fano factor 0.10; `ds50_mean_electrons`, `ds50_window_efficiency`) |
+
+The spectra are interpolated log-log in the windows. The Essig2017 signal in the XENONnT window reproduces the wimprates formula within 0.5%, the QCDark1 one the DAMIC-M signal of `examples/damicm_dme_limit_rapidd.py` within 0.1%. With the RAPIDD quadrature (log-log interpolation of $W_1$ in $q$, `responses="QCDark1"` of `difrate_electron`) the jagged QCDark1 form factor gives a 4 - 6% lower signal, hence the separate quadrature of the reference. Near the lowest masses of each limit the signal depends on the threshold (XENONnT at 40 - 60 MeV, DarkSide-50 at 14 - 30 MeV, where a Fano factor 0.3 changes it by up to 25%).
 
 MadDM only uses the SI/SD path ($c_1^s$, $c_4^s$ at $q = 0$) through `rapidd.calc_dRdE.DDrate_electron_save` (targets `Xe`, `Ar`, `Si`; for Xenon `dRdne_electron_XENON10.dat`, `dRdS2_electron_XENON10.dat` and `dRdS2_electron_XENON1T.dat`; for silicon `dRdE_electron_Si.dat` and `dRdQ_electron_Si.dat`). The comparisons with arXiv:1912.08204 and with the XENON1T and XENONnT data releases are in `examples/checks_ER_rates.ipynb` and in the tests.
 

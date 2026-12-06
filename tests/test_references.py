@@ -38,7 +38,8 @@ def test_table_matches_live_computation(reference, limit):
         assert rf.reference_table(reference, limit, m) == pytest.approx(live, rel=1e-3), m
 
 
-@pytest.mark.parametrize("reference", ["LZ2024", "PICO60", "Fog_Xe_OHare2021"])
+@pytest.mark.parametrize("reference", ["LZ2024", "PICO60", "Fog_Xe_OHare2021", "XENONnT_S2only", "DAMICM2025",
+                                       "DarkSide50"])
 def test_table_header_states_the_inputs(reference):
     ref = rf.REFERENCES[reference]
     with open(rf.reference_table_path(reference)) as f:
@@ -49,6 +50,31 @@ def test_table_header_states_the_inputs(reference):
         assert ref.signal[limit] in header
     assert "RAPIDD commit" in header and "python -m rapidd.references" in header
     assert "rho = 0.3" in header and "j_chi = 1/2" in header
+
+
+ELECTRON_CASES = [("XENONnT_S2only", "e"), pytest.param("DAMICM2025", "e", marks=pytest.mark.skipif(
+    not os.environ.get("RAPIDD_QCDARK1_DIR"), reason="QCDark1 responses not available")), ("DarkSide50", "e")]
+
+
+@pytest.mark.parametrize("reference,limit", ELECTRON_CASES)
+def test_electron_table_matches_live_computation(reference, limit):
+    m0 = _first_nonzero_mass(reference, limit)
+    for m in (1.3 * m0, 0.0123, 0.0873, 0.731, 7.31):
+        if m < m0:
+            continue
+        live = rf.reference_per_sigma(reference, limit, m)
+        assert live > 0
+        assert rf.reference_table(reference, limit, m) == pytest.approx(live, rel=1e-3), m
+
+
+@pytest.mark.parametrize("reference,limit", [("XENONnT_S2only", "e"), ("DAMICM2025", "e"), ("DarkSide50", "e")])
+def test_electron_below_threshold_and_outside_grid(reference, limit):
+    m0 = _first_nonzero_mass(reference, limit)
+    assert rf.reference_table(reference, limit, 0.99 * m0) == 0.
+    assert np.isnan(rf.reference_table(reference, limit, 1e9))
+    for m in m0 * (1. + np.geomspace(1e-6, 1e-1, 40)):
+        v = rf.reference_table(reference, limit, m)
+        assert np.isfinite(v) and v >= 0.
 
 
 @pytest.mark.parametrize("reference,limit", NUCLEON_CASES)

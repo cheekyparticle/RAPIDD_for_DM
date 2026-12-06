@@ -54,3 +54,19 @@ Requires h5py (the QCDark2 Python code is not used):
         --commit <QCDark2 commit> --out-dir . --reference ../../tests/data/si_qcdark2_reference.txt
 
 `--reference` also writes the dR/dE of the QCDark2 rate formula used by `tests/test_electron_silicon.py`.
+
+## QCDark1 (responses="QCDark1", not shipped)
+
+The silicon form factor of QCDark1 (C. E. Dreyer, R. Essig, M. Fernandez-Serra, A. Singal, C. Zhen,
+arXiv:2306.14944), with the analytic modified Thomas-Fermi screening of Cappellini et al. (PRB 47, 9892 (1993)), is
+the response of the DAMIC-M limit (arXiv:2503.14617). Its repository (github.com/asingal14/QCDark) has no licence, so
+the form factor is not distributed with RAPIDD. To use it, convert a local copy of `results/Si_final.hdf5` (commit
+efdb7d162670a0374ccd347d3fef84926643eee7) with
+
+    python generate/qcdark1_to_rapidd.py <QCDark>/results/Si_final.hdf5 <dir>
+    export RAPIDD_QCDARK1_DIR=<dir>
+
+which writes `Si_W1.txt` (W_1 = 8 Delta E alpha m_e^2 |f_crystal|^2/q^3), `Si_W1_screened.txt` (divided by
+eps_MTF^2) and `Si_W1_nolfe.txt` (= `Si_W1.txt`) on the grid above. Only the reference-count table
+`lib/reference_counts/DAMICM2025.dat` (integrated signals) is shipped.
+

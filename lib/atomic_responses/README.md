@@ -22,3 +22,7 @@ unchanged.
 The tables stop at q = 1 MeV ~ 2 m_e, beyond which the non-relativistic treatment is not valid (see the
 `QMaxTruncationWarning` of `rapidd.electron`). The q_max ~ 1.05 MeV of the paper quoted in `README.md` was found with
 DarkART tables extended beyond 1 MeV, which are not shipped.
+
+`Essig2017/`: the xenon ionization form factors of arXiv:1703.00910 (wimprates v0.5.0, MIT licence) as W_1, the
+`responses="Essig2017"` option of `rapidd.difrate_electron`; see `Essig2017/README.md`.
+

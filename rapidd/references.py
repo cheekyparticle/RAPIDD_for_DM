@@ -70,6 +70,51 @@ def _flat_counts(spectrum, window, points=3000):
     return np.trapezoid(spectrum(E), E)
 
 
+def _shifted_loglog(x, E, dRdE, shift):
+    """dR/dE' on the grid x [keV] of E' = E + shift: power-law (log-log) interpolation between the positive points
+    of the spectrum, 0 outside them (more accurate than a linear interpolation for the convex spectra near the end
+    point)"""
+    Es, y = np.asarray(E, dtype=float) + shift, np.asarray(dRdE, dtype=float)
+    out = np.zeros_like(x)
+    pos = y > 0.
+    if pos.sum() < 2:
+        return out
+    sel = (x >= Es[pos][0]) & (x <= Es[pos][-1])
+    out[sel] = np.exp(np.interp(np.log(x[sel]), np.log(Es[pos]), np.log(y[pos])))
+    return out
+
+
+def _xenonnt_counts(rate):
+    from .core import XE_DEEXCITATION_ENERGIES
+    from .electron import ELECTRON_TARGET_SHELLS, XENONNT_DME_ROI
+    names = ELECTRON_TARGET_SHELLS["Xe"]
+    x = np.geomspace(XENONNT_DME_ROI[0], XENONNT_DME_ROI[1], 2000)
+    tot = sum(_shifted_loglog(x, rate['E'], y, XE_DEEXCITATION_ENERGIES[names.index(s)] * 1e6)
+              for s, y in rate['dRdE_shell'].items())
+    return np.trapezoid(tot, x)
+
+
+def _damicm_counts(rate):
+    from .electron import DAMICM_DME_EFFICIENCIES, difrate_dQ
+    RQ = difrate_dQ(rate, Q_max=max(DAMICM_DME_EFFICIENCIES))['dRdQ']
+    return sum(eff * RQ[Q - 1] for Q, eff in DAMICM_DME_EFFICIENCIES.items())
+
+
+def _ds50_counts(rate):
+    from .core import AR_BINDING_ENERGIES
+    from .electron import ELECTRON_TARGET_SHELLS, ds50_window_efficiency
+    names = ELECTRON_TARGET_SHELLS["Ar"]
+    x = np.geomspace(1e-3, 25., 3000)
+    tot = sum(_shifted_loglog(x, rate['E'], y, AR_BINDING_ENERGIES[names.index(s)] * 1e6)
+              for s, y in rate['dRdE_shell'].items())
+    return np.trapezoid(tot * ds50_window_efficiency(x), x)
+
+
+_ELECTRON_WINDOWS = {"XENONnT E_ER in [0.04, 0.7] keV": _xenonnt_counts,
+                     "DAMIC-M sum_Q eps_Q R_Q": _damicm_counts,
+                     "DarkSide-50 4 - 170 e-": _ds50_counts}
+
+
 def _nucleon_window(name):
     from . import chiral_eft as ce
     return {"LZ_NR_2024.dat": ce.lz_counts, "step at 3.29 keV": ce.pico60_counts,
@@ -82,6 +127,13 @@ WINDOWS = {
                         "(chiral_eft.pico60_counts)",
     "flat [1e-4, 200] keV": "efficiency 1 for 1e-4 < E_R < 200 keV (E_th, E_max of the runNuFloor_*.py scripts of "
                             "NeutrinoFog)",
+    "XENONnT E_ER in [0.04, 0.7] keV": "E_ER = E_e + E_deexcitation of the shell in [0.04, 0.7] keV_ee, efficiency 1 "
+                                       "(the ER signal efficiency has not been reported yet by XENONnT)",
+    "DAMIC-M sum_Q eps_Q R_Q": "sum_{Q=2,3,4} eps_Q R_Q, eps_Q = 0.38, 0.65, 0.79 (pattern efficiencies), R_Q with the "
+                               "Ramanathan-Kurinsky 100 K charge yield (lib/crystal_responses/Si_ionization_p100K.dat)",
+    "DarkSide-50 4 - 170 e-": "4 - 170 e- (0.06 - 21 keV_er), E_er = E_e + E_b converted to electrons with the "
+                              "DarkSide-50 ionization response (arXiv:2107.08087, Fano factor 0.10; "
+                              "electron.ds50_window_efficiency)",
 }
 
 _LZ_HALO = halo_path
@@ -120,6 +172,34 @@ REFERENCES = {
         source="arXiv:2109.03116 (github.com/cajohare/NeutrinoFog)", mass_range=(0.01, 1e6)),
 }
 
+_DME_SIGNAL = "heavy mediator: O_1 contact, F_DM = 1, sigma_e = mu^2 c_1^2/(16 pi m_chi^2 m_e^2)"
+_DME_MASSES = (5e-4, 100.)
+REFERENCES.update({
+    "XENONnT_S2only": Reference(
+        name="XENONnT_S2only", target="Xe", limits=("e",), signal={"e": _DME_SIGNAL},
+        responses="Essig2017", halo=_LZ_HALO, window="XENONnT E_ER in [0.04, 0.7] keV",
+        notes="Essig2017: the ionization form factors of arXiv:1206.2644, 1703.00910 (wimprates v0.5.0 tables, "
+              "lib/atomic_responses/Essig2017), 5 outer shells 4s ... 5p, as the collaboration (wimprates); ER signal "
+              "efficiency not yet reported by XENONnT: efficiency 1 until it is",
+        source="arXiv:2601.11296", mass_range=_DME_MASSES),
+    "DAMICM2025": Reference(
+        name="DAMICM2025", target="Si", limits=("e",), signal={"e": _DME_SIGNAL},
+        responses="QCDark1", halo=_LZ_HALO, window="DAMIC-M sum_Q eps_Q R_Q",
+        notes="QCDark1: the Si form factor of arXiv:2306.14944 (github.com/asingal14/QCDark efdb7d1, "
+              "results/Si_final.hdf5) with the analytic MTF screening of Cappellini et al. (PRB 47, 9892) and the "
+              "QCDark1 quadrature (references.qcdark1_reference_rate), as the collaboration; QCDark has no licence: the form factor is not shipped, only this table (generated with "
+              "RAPIDD_QCDARK1_DIR, lib/crystal_responses/README.md); charge diffusion, pattern details and Earth "
+              "shielding are not modelled",
+        source="arXiv:2503.14617", mass_range=_DME_MASSES),
+    "DarkSide50": Reference(
+        name="DarkSide50", target="Ar", limits=("e",), signal={"e": _DME_SIGNAL},
+        responses="Catena2019", halo=_LZ_HALO, window="DarkSide-50 4 - 170 e-",
+        notes="Catena2019: the argon W_1 of arXiv:1912.08204 (lib/atomic_responses), the tables used by the "
+              "collaboration (arXiv:1802.06998); all the argon shells",
+        source="arXiv:2207.11968", mass_range=_DME_MASSES),
+})
+ELECTRON_REFERENCES = ("XENONnT_S2only", "DAMICM2025", "DarkSide50")
+
 # references that reuse the inputs of another one
 ALIASES = {"XLZD": "LZ2024"}
 
@@ -134,10 +214,108 @@ def resolve(reference):
 
 
 def window_counts(reference, spectrum):
-    """Expected signal per unit exposure [events/kg/day]: spectrum(E [keV]) [events/kg/day/keV] integrated with the
-    efficiency or window of the reference"""
+    """Expected signal per unit exposure [events/kg/day] in the efficiency or window of the reference: for a
+    DM-nucleon reference spectrum is dR/dE_R(E [keV]) [events/kg/day/keV], for a DM-electron reference the output of
+    rapidd.electron.difrate_electron for its target"""
     ref = REFERENCES[resolve(reference)]
+    if ref.window in _ELECTRON_WINDOWS:
+        return float(_ELECTRON_WINDOWS[ref.window](spectrum))
     return float(_nucleon_window(ref.window)(spectrum))
+
+
+def is_electron_reference(reference):
+    return REFERENCES[resolve(reference)].window in _ELECTRON_WINDOWS
+
+
+_XENONNT_SHELLS = ("4s", "4p", "4d", "5s", "5p")
+
+
+def electron_reference_rate(reference, mDM, sigma):
+    """difrate_electron of the reference signal model (heavy mediator, O_1 contact with sigma_e = sigma [cm^2],
+    rho = 0.3 GeV/cm^3) with the responses of the reference and the loaded halo. The DM-electron coefficients are
+    restored; the responses of the reference stay loaded."""
+    import warnings
+    from .core import Ce_LR_val
+    from .electron import (CrystalTruncationWarning, QMaxTruncationWarning, Ce_val, coeff_from_sigma_e,
+                           difrate_electron, set_any_Ecoeff)
+    ref = REFERENCES[resolve(reference)]
+    if ref.responses == "QCDark1":
+        return qcdark1_reference_rate(mDM, sigma)
+    saved = [(Ce_val(op), Ce_LR_val(op)) for op in range(16)]
+    try:
+        for op in range(16):
+            set_any_Ecoeff(0., op)
+            set_any_Ecoeff(0., op, interaction="long-range")
+        set_any_Ecoeff(coeff_from_sigma_e(sigma, mDM), 1)
+        shells = _XENONNT_SHELLS if ref.name == "XENONnT_S2only" else None
+        if ref.responses == "Catena2019" and _loaded_responses(ref.target) is None:
+            from .core import read_atomic_responses
+            read_atomic_responses(response_index=1, target=ref.target)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', CrystalTruncationWarning)
+            warnings.simplefilter('ignore', QMaxTruncationWarning)
+            return difrate_electron(RHO_REF, mDM, JCHI_REF, shells=shells, target=ref.target,
+                                    responses=ref.responses)
+    finally:
+        for op, (cs, cl) in enumerate(saved):
+            set_any_Ecoeff(cs, op)
+            set_any_Ecoeff(cl, op, interaction="long-range")
+
+
+@functools.lru_cache(maxsize=2)
+def _qcdark1_screened_table(directory):
+    """W_1 / eps_MTF^2 of the QCDark1 tables (qcdark1_to_rapidd.py) as (q, Delta E)"""
+    return np.loadtxt(os.path.join(directory, "Si_W1_screened.txt"), comments="//").T
+
+
+def qcdark1_reference_rate(mDM, sigma, halo=None):
+    """
+    Heavy-mediator dR/dDelta E of silicon with the QCDark1 form factor and MTF screening (the tables of
+    rapidd.electron.qcdark1_dir) and the quadrature of QCDark1 and DAMIC-M: Simpson's rule on the q grid of the
+    tables (d_rate of github.com/asingal14/QCDark, examples/damicm_dme_limit_rapidd.py), with the QCDark constants,
+    eta(v_min) interpolated linearly in the halo table halo (the loaded one if None), rho = 0.3 GeV/cm^3 and
+    sigma_e = sigma [cm^2]. The quadrature of difrate_electron (log-log interpolation of W_1 in q, accurate for
+    smooth responses) gives a 4 - 6% lower rate with the jagged QCDark1 form factor. Returns a rate dict for
+    window_counts / electron.difrate_dQ: E [keV], dRdE [events/kg/day/keV], target 'Si'.
+    """
+    from scipy.integrate import simpson
+    from .core import CRYSTAL_CELL_MASS_AU, amu
+    from .electron import qcdark1_dir
+    alpha, m_e, c_kms, ev_cm = 1. / 137.03599908, 5.1099894e5, 299792.458, 50677.3093773
+    kg_ev, sec_per_year = 5.609588e35, 60. * 60. * 24 * 365.25
+    W = _qcdark1_screened_table(os.path.abspath(qcdark1_dir()))
+    h = np.loadtxt(halo if halo is not None else (loaded_halo() or halo_path), skiprows=1)
+    q = (0.01 + 0.02 * np.arange(W.shape[0])) * alpha * m_e
+    E = 0.1 * np.arange(W.shape[1])
+    m = mDM * 1e9
+    mu = m * m_e / (m + m_e)
+    vmin = q[:, None] / (2. * m) + E[None, :] / q[:, None]
+    eta = np.interp(vmin * c_kms, h[:, 0], h[:, 1], left=h[0, 1], right=0.) * c_kms
+    I = simpson(q[:, None] * eta * W, x=q, axis=0)
+    M_cell = CRYSTAL_CELL_MASS_AU['Si'] * amu * 1e9
+    rho_n, sig_n = RHO_REF * 1e9 / ev_cm**3, sigma * ev_cm**2
+    with np.errstate(divide='ignore', invalid='ignore'):
+        r = np.where(E > 0, (rho_n / m) * sig_n / (8. * mu**2) * I / M_cell / E, 0.)
+    per_kg_year_ev = r * ev_cm * c_kms * 1e5 * sec_per_year * kg_ev
+    return {'E': E[1:] * 1e-3, 'dRdE': per_kg_year_ev[1:] / 365.25 * 1e3, 'target': 'Si'}
+
+
+def _loaded_responses(target):
+    from .core import loaded_atomic_responses, loaded_crystal_responses, CRYSTAL_TARGETS
+    if target in CRYSTAL_TARGETS:
+        return loaded_crystal_responses(target)
+    return loaded_atomic_responses(target, 1)
+
+
+def _restore_responses(target, previous):
+    """re-read the response tables previous (a directory of _loaded_responses) if others are loaded now"""
+    from .core import CRYSTAL_TARGETS, read_atomic_responses, read_crystal_responses
+    if previous is None or os.path.abspath(previous) == os.path.abspath(_loaded_responses(target) or ""):
+        return
+    if target in CRYSTAL_TARGETS:
+        read_crystal_responses(previous, target)
+    else:
+        read_atomic_responses(os.path.dirname(previous), 1, target)
 
 
 def reference_per_sigma(reference, limit, mDM):
@@ -151,12 +329,19 @@ def reference_per_sigma(reference, limit, mDM):
     if limit not in ref.limits:
         raise KeyError("%s has no limit %s: %s" % (name, limit, ref.limits))
     previous = loaded_halo()
+    electron = is_electron_reference(name)
+    previous_responses = _loaded_responses(ref.target) if electron else None
     read_halo(ref.halo)
     try:
-        spectrum = reference_spectrum(name, limit, mDM, _SIGMA_NORM, JCHI_REF, RHO_REF)
+        if electron:
+            spectrum = electron_reference_rate(name, mDM, _SIGMA_NORM)
+        else:
+            spectrum = reference_spectrum(name, limit, mDM, _SIGMA_NORM, JCHI_REF, RHO_REF)
         return window_counts(name, spectrum) / _SIGMA_NORM
     finally:
         read_halo(previous if previous is not None else halo_path)
+        if electron:
+            _restore_responses(ref.target, previous_responses)
 
 
 ########################################################################################

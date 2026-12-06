@@ -70,8 +70,8 @@ from .core import (set_any_Ecoeff, set_w2_sign, w2_sign, read_atomic_responses, 
                    ELECTRON_TARGET_BINDING_ENERGIES,
                    CRYSTAL_TARGETS, CRYSTAL_OPERATORS, CRYSTAL_DENSITY_OPERATORS, CRYSTAL_SPIN_OPERATORS,
                    CRYSTAL_Q_EDGE_AME, CRYSTAL_DE_EV, crystal_resp_dir, crystal_unsupported_coeffs,
-                   difrate_electron_crystal, read_crystal_responses, crystal_responses_loaded)
-from .core import halo_path as core_halo_path
+                   difrate_electron_crystal, read_crystal_responses, crystal_responses_loaded, atomic_resp_dir,
+                   loaded_atomic_responses, loaded_crystal_responses)
 from .stats import poisson_upper_limit
 
 ALPHA_EM = 7.2973525643e-3                   # fine-structure constant (CODATA 2022)
@@ -278,14 +278,83 @@ def check_crystal_truncation(rate, mDM):
     return fq, fE
 
 
-def _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening, delta=0.0):
+########################################################################################
+# Response options
+########################################################################################
+# Atomic responses (Xe, Ar): 'Catena2019', the W_1 ... W_4 of arXiv:1912.08204 (lib/atomic_responses, default);
+# 'Essig2017', the xenon ionization form factors |f_ion|^2 of arXiv:1703.00910 as W_1 (lib/atomic_responses/
+# Essig2017, from wimprates v0.5.0, the responses of the XENONnT S2-only limit). Crystal responses (Si): 'QCDark2'
+# (lib/crystal_responses, default); 'QCDark1', the Si form factor of arXiv:2306.14944 with the analytic MTF screening
+# (the responses of the DAMIC-M limit), not shipped (QCDark has no licence): the tables written by
+# lib/crystal_responses/generate/qcdark1_to_rapidd.py in the directory of the environment variable QCDARK1_DIR_ENV.
+ATOMIC_RESPONSE_OPTIONS = ("Catena2019", "Essig2017")
+CRYSTAL_RESPONSE_OPTIONS = ("QCDark2", "QCDark1")
+DEFAULT_RESPONSES = {"Xe": "Catena2019", "Ar": "Catena2019", "Si": "QCDark2"}
+ESSIG2017_DIR = os.path.join(atomic_resp_dir, "Essig2017")
+ESSIG2017_TARGETS = ("Xe",)
+QCDARK1_DIR_ENV = "RAPIDD_QCDARK1_DIR"
+_QCDARK1_FILES = ("Si_W1.txt", "Si_W1_screened.txt", "Si_W1_nolfe.txt")
+
+
+def qcdark1_dir():
+    '''Directory of the QCDark1 silicon tables (environment variable QCDARK1_DIR_ENV); FileNotFoundError if missing'''
+    d = os.environ.get(QCDARK1_DIR_ENV)
+    if not d or not all(os.path.isfile(os.path.join(d, f)) for f in _QCDARK1_FILES):
+        raise FileNotFoundError(
+            "The QCDark1 silicon responses are not shipped (QCDark has no licence): write them with "
+            "python lib/crystal_responses/generate/qcdark1_to_rapidd.py <QCDark>/results/Si_final.hdf5 <dir> "
+            "(github.com/asingal14/QCDark, commit efdb7d1) and set %s=<dir>" % QCDARK1_DIR_ENV)
+    return d
+
+
+def _same_dir(a, b):
+    return a is not None and b is not None and os.path.abspath(a) == os.path.abspath(b)
+
+
+def use_responses(target, responses=None, resp=None):
+    '''
+    Load the response option responses of the target (None: DEFAULT_RESPONSES), re-reading the tables when another
+    option is loaded, and return the resp argument of the rate. The options with only W_1 (Essig2017, and the
+    crystal options) raise ValueError when W_2 ... W_5 are asked for (resp) or needed by the coefficients set.
+    '''
+    option = DEFAULT_RESPONSES[target] if responses is None else responses
+    if target in CRYSTAL_TARGETS:
+        if option not in CRYSTAL_RESPONSE_OPTIONS:
+            raise ValueError("responses of %s must be one of %s" % (target, CRYSTAL_RESPONSE_OPTIONS))
+        path = crystal_resp_dir if option == "QCDark2" else qcdark1_dir()
+        if not crystal_responses_loaded(target) or not _same_dir(loaded_crystal_responses(target), path):
+            read_crystal_responses(path, target)
+        return resp
+    if option not in ATOMIC_RESPONSE_OPTIONS:
+        raise ValueError("responses of %s must be one of %s" % (target, ATOMIC_RESPONSE_OPTIONS))
+    if option == "Essig2017":
+        if target not in ESSIG2017_TARGETS:
+            raise ValueError("the Essig2017 responses are available for %s only" % (ESSIG2017_TARGETS,))
+        if resp not in (None, 1) and list(np.atleast_1d(resp)) != [1]:
+            raise ValueError("the Essig2017 responses have only W_1 (resp = 1 or None)")
+        ops = crystal_unsupported_coeffs()
+        if ops:
+            raise ValueError("the Essig2017 responses have only W_1: the couplings %s need W_2 ... W_4 (use "
+                             "responses='Catena2019')" % ", ".join("c_%d" % o for o in ops))
+        path = os.path.join(ESSIG2017_DIR, "atomic_response_1")
+        if not _same_dir(loaded_atomic_responses(target, 1), path):
+            read_atomic_responses(ESSIG2017_DIR, 1, target)
+        return 1
+    # Catena2019: put back its tables where another option was loaded
+    for j in range(1, N_ATOMIC_RESP + 1):
+        current = loaded_atomic_responses(target, j)
+        if current is not None and not _same_dir(current, os.path.join(atomic_resp_dir, "atomic_response_%d" % j)):
+            read_atomic_responses(atomic_resp_dir, j, target)
+    return resp
+
+
+def _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening, delta=0.0, responses=None):
     if shells is not None:
         raise ValueError(f"{target} is a crystal target: shells must be None")
     if resp not in (None, 1) and list(np.atleast_1d(resp)) != [1]:
         raise ValueError(f"{target} is a crystal target: only R_1 W_1 (resp = 1 or None)")
     check_crystal_couplings(target)
-    if not crystal_responses_loaded(target):
-        read_crystal_responses(target=target)
+    use_responses(target, responses)
     E, rate, edge = difrate_electron_crystal(rhoDM, mDM, jchi, m_e, screening=screening, target=target, delta=delta)
     E_keV = E[1:] * 1e6
     dRdE = rate[1:] / 1e6
@@ -373,7 +442,7 @@ def resp_mask(resp=None):
 
 
 def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRON, target="Xe", screening=True,
-                     delta=0.0):
+                     delta=0.0, responses=None):
     '''
     Differential ionization rate of Xenon, Argon or silicon for the DM-electron coefficients set with
     set_any_Ecoeff (contact and long-range). Requires read_halo and read_atomic_responses (with
@@ -405,6 +474,10 @@ def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRO
     delta : float
         DM mass splitting m_chi2 - m_chi1 [keV] (0: elastic, > 0: endothermic, < 0: exothermic), as in
         difrate_dER; mDM + delta > 0. See "Inelastic DM" in the module docstring (InelasticQMaxWarning).
+    responses : str or None
+        Response option (use_responses): Xe "Catena2019" (default) or "Essig2017" (W_1 only); Ar "Catena2019";
+        Si "QCDark2" (default) or "QCDark1" (W_1, not shipped: qcdark1_dir). None: the default of the target. The
+        tables are re-read when another option was loaded.
 
     Returns
     -------
@@ -423,8 +496,9 @@ def difrate_electron(rhoDM, mDM, jchi=0.5, shells=None, resp=None, m_e=M_ELECTRO
         raise ValueError("mDM must be > 0 and rhoDM >= 0")
     check_inelastic_delta(mDM, delta)
     if target in CRYSTAL_TARGETS:
-        return _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening, delta)
+        return _difrate_crystal(rhoDM, mDM, jchi, shells, resp, m_e, target, screening, delta, responses)
     idx = _shell_indices(shells, target)
+    resp = use_responses(target, responses, resp)
     check_qmax_truncation(mDM, target)
     check_inelastic_qmax(mDM, delta, target)
     names = ELECTRON_TARGET_SHELLS[target]
@@ -663,29 +737,17 @@ def electron_limits_vs_mass(experiment, masses, set_coefficients, rhoDM=PAPER_HA
 
 
 ########################################################################################
-# Halo of the published DM-electron limits (heavy mediator, F_DM = 1)
+# Signal windows of the published DM-electron limits (heavy mediator, F_DM = 1)
 ########################################################################################
-# Experiments whose published sigma_e limits MadDM rescales to the RAPIDD responses and to the halo of the card
-# (the same quantity as R_E of the DM-nucleon limits, rapidd.chiral_eft.experiment_counts):
-#     sigma_e^card(m) = sigma_e^RAPIDD(m) S(m; halo of the limit) / S(m; halo of the card),
-# with sigma_e^RAPIDD the limit rescaled to the RAPIDD responses at the halo of the collaboration (or the published
-# limit, for DarkSide-50, whose argon responses are those of RAPIDD) and S the heavy-mediator signal of RAPIDD in
-# the signal window of the experiment (dme_limit_signal).
-DME_LIMIT_EXPERIMENTS = ("XENONnT", "DAMIC-M", "DarkSide-50")
-# Halo table of the published limits (reference_halo='published' in dme_halo_ratio; rho = 0.3 GeV/cm^3 for all):
-# the three collaborations use the SHM with the conventions of arXiv:2105.00599 (v0 = 238, vesc = 544 km/s),
-# the default table core.halo_path:
-#   XENONnT S2-only (arXiv:2601.11296): wimprates with the astrophysical parameters of arXiv:2105.00599;
-#   DAMIC-M (arXiv:2503.14617): Maxwell-Boltzmann distribution with the parameters recommended in arXiv:2105.00599;
-#   DarkSide-50 (arXiv:2207.11968): Standard Halo Model, v_esc = 544 km/s, v_LSR = 238 km/s, rho = 0.3 GeV/cm^3.
-DME_REFERENCE_HALOS = {e: core_halo_path for e in DME_LIMIT_EXPERIMENTS}
-# Signal windows: XENONnT, E_ER = E_e + E_deexcitation in the region of interest [0.04, 0.7] keV (5 outer shells,
-# as examples/xenonnt_dme_limit_rapidd_ff.py); DAMIC-M, sum_{Q=2..4} eps_Q R_Q with the pattern efficiencies
-# (as examples/damicm_dme_limit_rapidd.py); DarkSide-50, the analysis window 4 - 170 e- of arXiv:2207.11968 (0.06 -
-# 21 keV_er), with the deposited energy E_er = E_e + E_b (all the argon shells) converted to the number of electrons
-# with the DarkSide-50 ionization response (ds50_mean_electrons) and its fluctuations (ds50_window_efficiency).
-# Near the end point of the spectrum the ratio depends on the threshold: a sharp cut at 0.06 keV would change it by
-# a factor 2-4 at 20-30 MeV, where DarkSide-50 is the strongest limit.
+# Used by the references XENONnT_S2only, DAMICM2025 and DarkSide50 of rapidd.references (window_counts):
+#   XENONnT S2-only (arXiv:2601.11296): E_ER = E_e + E_deexcitation in the region of interest [0.04, 0.7] keV (5 outer
+#   shells, as examples/xenonnt_dme_limit_rapidd_ff.py), efficiency 1 (not yet reported by XENONnT);
+#   DAMIC-M (arXiv:2503.14617): sum_{Q=2..4} eps_Q R_Q with the pattern efficiencies (as
+#   examples/damicm_dme_limit_rapidd.py) and the Ramanathan-Kurinsky 100 K charge yield;
+#   DarkSide-50 (arXiv:2207.11968): the analysis window 4 - 170 e- (0.06 - 21 keV_er), with the deposited energy
+#   E_er = E_e + E_b (all the argon shells) converted to the number of electrons with the DarkSide-50 ionization
+#   response (ds50_mean_electrons) and its fluctuations (ds50_window_efficiency). Near the end point of the spectrum
+#   the signal depends on the threshold: a sharp cut at 0.06 keV would change it by a factor 2-4 at 20-30 MeV.
 XENONNT_DME_ROI = (0.04, 0.7)                  # keV
 # DarkSide-50 ionization response of electronic recoils (arXiv:2107.08087, Eq. 6 and Sec. IV: Thomas-Imel box model
 # with gamma = C_box/F, C_box = 9.2 V/cm, F = 200 V/cm, rho = 54.4 /keV, p0 = 0.11, p1 = 1.71; S2/g2 = N_i + 1) and
@@ -694,8 +756,6 @@ XENONNT_DME_ROI = (0.04, 0.7)                  # keV
 DS50_IONIZATION = {'gamma': 9.2 / 200., 'rho': 54.4, 'p0': 0.11, 'p1': 1.71, 'fano': 0.10}
 DS50_DME_WINDOW = (4, 170)                     # electrons
 DAMICM_DME_EFFICIENCIES = {2: 0.38, 3: 0.65, 4: 0.79}
-_DME_SIGMA_REF = 1e-40                         # cm^2 (the ratios do not depend on it)
-_dme_atomic_read = set()                       # targets whose W_1 was read by dme_limit_signal
 
 
 def ds50_mean_electrons(E):
@@ -715,72 +775,3 @@ def ds50_window_efficiency(E):
     sig = np.sqrt(np.maximum(DS50_IONIZATION['fano'] * (mu - 1.), 1e-12))
     lo, hi = DS50_DME_WINDOW
     return ndtr((hi + 0.5 - mu) / sig) - ndtr((lo - 0.5 - mu) / sig)
-
-
-def _shifted_spectrum(x, E, dRdE, shift):
-    '''dR/dE' on the grid x [keV] of the energy E' = E + shift (linear interpolation, 0 outside the spectrum)'''
-    return np.interp(x, np.asarray(E) + shift, dRdE, left=0., right=0.)
-
-
-def dme_limit_signal(experiment, mDM, halo=None, m_e=M_ELECTRON):
-    '''
-    Heavy-mediator signal [events/kg/day] of RAPIDD (O_1 contact, sigma_e = 1e-40 cm^2, rho = 0.3 GeV/cm^3) in the
-    signal window of a published DM-electron limit (DME_LIMIT_EXPERIMENTS), with the halo table halo (the loaded
-    one if None, left loaded otherwise). The DM-electron coefficients set before the call are restored.
-    '''
-    from .core import Ce_LR_val, AR_BINDING_ENERGIES, XE_DEEXCITATION_ENERGIES
-    if experiment not in DME_LIMIT_EXPERIMENTS:
-        raise ValueError("experiment must be one of %s" % (DME_LIMIT_EXPERIMENTS,))
-    saved = [(Ce_val(op), Ce_LR_val(op)) for op in range(16)]
-    if halo is not None:
-        read_halo(halo)
-    try:
-        for op in range(16):
-            set_any_Ecoeff(0., op)
-            set_any_Ecoeff(0., op, interaction="long-range")
-        set_any_Ecoeff(coeff_from_sigma_e(_DME_SIGMA_REF, mDM, m_e), 1)
-        if experiment == "DAMIC-M":
-            with warnings.catch_warnings():
-                warnings.simplefilter('ignore', CrystalTruncationWarning)
-                r = difrate_electron(0.3, mDM, m_e=m_e, target="Si")
-            RQ = difrate_dQ(r, Q_max=max(DAMICM_DME_EFFICIENCIES))['dRdQ']
-            return float(sum(eff * RQ[Q - 1] for Q, eff in DAMICM_DME_EFFICIENCIES.items()))
-        target = "Xe" if experiment == "XENONnT" else "Ar"
-        if target not in _dme_atomic_read:
-            read_atomic_responses(response_index=1, target=target)
-            _dme_atomic_read.add(target)
-        shells = XE_SHELLS_PAPER if target == "Xe" else None
-        r = difrate_electron(0.3, mDM, m_e=m_e, shells=shells, target=target)
-        names = ELECTRON_TARGET_SHELLS[target]
-        if target == "Xe":
-            x, shift, eff = np.geomspace(*XENONNT_DME_ROI, 400), XE_DEEXCITATION_ENERGIES, 1.
-        else:
-            x, shift = np.geomspace(1e-3, 25., 1200), AR_BINDING_ENERGIES
-            eff = ds50_window_efficiency(x)
-        tot = sum(_shifted_spectrum(x, r['E'], y, shift[names.index(s)] * 1e6) for s, y in r['dRdE_shell'].items())
-        return float(np.trapezoid(tot * eff, x))
-    finally:
-        for op, (cs, cl) in enumerate(saved):
-            set_any_Ecoeff(cs, op)
-            set_any_Ecoeff(cl, op, interaction="long-range")
-
-
-def dme_halo_ratio(experiment, mDM, halo, reference_halo="published", m_e=M_ELECTRON):
-    '''
-    S(reference_halo) / S(halo) of dme_limit_signal: the factor that takes a DM-electron limit of experiment from
-    the halo of the collaboration (reference_halo = 'published': DME_REFERENCE_HALOS; or a halo table) to the halo
-    table halo (the halo of the model). 1 if the two tables are the same file; inf if the model has no signal in the
-    window (no sensitivity), nan if the reference has none. Leaves loaded the halo table halo.
-    '''
-    if reference_halo == "published":
-        reference_halo = DME_REFERENCE_HALOS[experiment]
-    if os.path.abspath(halo) == os.path.abspath(reference_halo):
-        read_halo(halo)
-        return 1.
-    s_ref = dme_limit_signal(experiment, mDM, reference_halo, m_e)
-    s = dme_limit_signal(experiment, mDM, halo, m_e)
-    if not s_ref > 0.:
-        return float('nan')
-    if not s > 0.:
-        return float('inf')
-    return s_ref / s

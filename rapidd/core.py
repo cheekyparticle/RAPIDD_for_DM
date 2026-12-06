@@ -727,7 +727,16 @@ def read_atomic_responses(path=atomic_resp_dir, response_index=None, target="Xe"
         err = _read_atomic_responses_target(resp_dir.encode(), j, t)
         if err != 0:
             raise IOError("Could not read the atomic responses in %s (error %i)" % (resp_dir, err))
+        _LOADED_ATOMIC[(target, j)] = resp_dir
     return
+
+
+_LOADED_ATOMIC = {}
+
+
+def loaded_atomic_responses(target, j):
+    '''Directory of the atomic response W_j of the target read with read_atomic_responses (None if not read)'''
+    return _LOADED_ATOMIC.get((target, int(j)))
 
 _dm_response_electron = _crapidd.dm_response_electron
 _int_p = ctypes.POINTER(ctypes.c_int)
@@ -893,6 +902,15 @@ def read_crystal_responses(path=crystal_resp_dir, target="Si"):
     err = _crapidd.read_crystal_responses(path.encode(), crystal_target_index(target))
     if err != 0:
         raise IOError("Could not read the crystal responses of %s in %s (error %i)" % (target, path, err))
+    _LOADED_CRYSTAL[target] = path
+
+
+_LOADED_CRYSTAL = {}
+
+
+def loaded_crystal_responses(target="Si"):
+    '''Directory of the crystal responses of the target read with read_crystal_responses (None if not read)'''
+    return _LOADED_CRYSTAL.get(target)
 
 
 def crystal_responses_loaded(target="Si"):
