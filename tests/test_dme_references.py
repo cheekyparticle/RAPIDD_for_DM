@@ -144,3 +144,20 @@ def test_electron_registry_entries():
         ref = rf.REFERENCES[name]
         assert ref.target == target and ref.limits == ("e",) and ref.responses == responses
         assert ref.halo == rapidd.halo_path and "heavy mediator" in ref.signal["e"]
+
+
+def test_reference_per_sigma_restores_the_default_responses_when_none_was_tracked():
+    """with no xenon responses read from Python before, the reference computation leaves the default (Catena2019)
+    W_1 loaded, not the Essig2017 one"""
+    rapidd.core._LOADED_ATOMIC.clear()
+    rf.reference_per_sigma("XENONnT_S2only", "e", 0.1)
+    assert os.path.abspath(rapidd.loaded_atomic_responses("Xe", 1)) == \
+        os.path.abspath(os.path.join(rapidd.atomic_resp_dir, "atomic_response_1"))
+
+
+def test_generator_skips_the_qcdark1_references_without_their_tables(monkeypatch):
+    monkeypatch.delenv(QCDARK1_DIR_ENV, raising=False)
+    names = rf.tables_to_write(["all"])
+    assert "DAMICM2025" not in names and "Fog_e_Carew2023_Si" not in names and "LZ2024" in names
+    monkeypatch.setenv(QCDARK1_DIR_ENV, "/somewhere")
+    assert "DAMICM2025" in rf.tables_to_write(["all"])

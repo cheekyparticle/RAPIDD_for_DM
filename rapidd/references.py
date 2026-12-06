@@ -343,9 +343,12 @@ def _loaded_responses(target):
 
 
 def _restore_responses(target, previous):
-    """re-read the response tables previous (a directory of _loaded_responses) if others are loaded now"""
-    from .core import CRYSTAL_TARGETS, read_atomic_responses, read_crystal_responses
-    if previous is None or os.path.abspath(previous) == os.path.abspath(_loaded_responses(target) or ""):
+    """re-read the response tables previous (a directory of _loaded_responses; None: the default tables of RAPIDD)
+    if others are loaded now"""
+    from .core import CRYSTAL_TARGETS, atomic_resp_dir, crystal_resp_dir, read_atomic_responses, read_crystal_responses
+    if previous is None:
+        previous = crystal_resp_dir if target in CRYSTAL_TARGETS else os.path.join(atomic_resp_dir, 'atomic_response_1')
+    if os.path.abspath(previous) == os.path.abspath(_loaded_responses(target) or ""):
         return
     if target in CRYSTAL_TARGETS:
         read_crystal_responses(previous, target)
@@ -498,13 +501,27 @@ def reference_table(reference, limit, mDM):
     return float(np.exp(np.interp(np.log(mDM), mm, vv)))
 
 
+def tables_to_write(argv):
+    """references of the generator arguments (['all'] for all of them); with 'all', those needing the QCDark1 tables
+    (not shipped) are skipped when RAPIDD_QCDARK1_DIR is not set"""
+    from .electron import QCDARK1_DIR_ENV
+    if argv != ["all"]:
+        return [resolve(name) for name in argv]
+    names = list(REFERENCES)
+    if not os.environ.get(QCDARK1_DIR_ENV):
+        skipped = [n for n in names if REFERENCES[n].responses == "QCDark1"]
+        print("skipped (set %s to the QCDark1 tables, lib/crystal_responses/README.md): %s"
+              % (QCDARK1_DIR_ENV, ", ".join(skipped)))
+        names = [n for n in names if n not in skipped]
+    return names
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         print("usage: python -m rapidd.references <reference|all> ...  (references: %s)" % ", ".join(REFERENCES))
         return 1
-    names = list(REFERENCES) if argv == ["all"] else argv
-    for name in names:
+    for name in tables_to_write(argv):
         print("%s -> %s" % (name, write_reference_table(name)))
     return 0
 
