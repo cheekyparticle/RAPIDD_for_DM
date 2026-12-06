@@ -163,6 +163,19 @@ def DDrate_save(card, alphaq, dmmass, output_path, targets=NUCLEAR_TARGET_NAMES,
 # DM-electron scattering
 ########################################################################################
 
+def _xenon_s2_results(result, E, rate_shell, dmmass):
+    '''XENON10 / XENON1T S2 signals of the Xenon rate (per shell, on the grid E [GeV]) in result'''
+    from .core import difrate_dS2, xenon10_bins
+    x10 = difrate_dS2("Xenon10", E, rate_shell, dmmass)
+    x1t = difrate_dS2("Xenon1T", E, rate_shell, dmmass)
+    result['Xenon10_bins'] = [int(b) for b in xenon10_bins()]
+    result['Xenon10_signal'] = list(x10['signal'])
+    result['Xenon10_obs'] = [int(n) for n in x10['n_obs']]
+    result['Xenon1T_signal'] = x1t['signal']
+    result['Xenon1T_bkg'] = x1t['n_bkg']
+    result['Xenon1T_obs'] = x1t['n_obs']
+
+
 def _electron_rates(rhoDM, dmmass, jchi, m_e, target="Xe"):
     from .core import difrate_electron_dEr_all
     return difrate_electron_dEr_all(rhoDM, dmmass, jchi, m_e, target=target)
@@ -204,7 +217,7 @@ def _save_electron_modulation_rates(output_path, npz, targets, modulation):
 
 def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, targets=("Xe",), halo_path=halo_path,
                          modulation=False, modulation_halo_dir=None, day_bins=12, verbose=False,
-                         save_rates_per_bin=True, save_npz=False):
+                         save_rates_per_bin=True, save_npz=False, rate_targets=()):
     '''Compute and save the DM-electron scattering rates in Xenon, Argon and/or silicon and, for Xenon, the
     XENON10 / XENON1T S2 signals (port of the legacy MadDM electron_recoil_signal.f).
 
@@ -228,6 +241,8 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         dRdE_electron.npz, t_bin, dt_bin, rate_<target>_bin [events/kg/dt], drde_<target>_avg
         [events/kg/day/keV] and drde_<target>_bin.
     save_npz : also save all the arrays in dRdE_electron.npz
+    rate_targets : more targets whose rates are computed (and, for Xenon, the XENON10 / XENON1T signals) but not
+        written (e.g. those needed by the references of the published limits, rapidd.references)
 
     Files: dRdE_electron.dat if an atom is a target (k [keV], E [keV], dR/dE [events/kg/day/keV] summed over
     the shells for each atom, then per shell for each atom); for silicon, dRdE_electron_Si.dat (deposited energy
@@ -238,23 +253,29 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
     dRdS2_electron_XENON10.dat (S2, dN/dS2 [events] and its shell contributions) and
     dRdS2_electron_XENON1T.dat (S2, dN/dS2 [events]).
 
-    Returns a dict with DM_response, sigma_e, skipped_targets (target -> reason), if Xenon is a target,
-    Xenon10_bins, Xenon10_signal, Xenon10_obs, Xenon1T_signal, Xenon1T_bkg, Xenon1T_obs and, for silicon,
-    dRdQ_Si (rates per e-h pair, Q = 1 ... CRYSTAL_Q_MAX) (DM_response = -1 if the DM spin is not implemented).
+    Returns a dict with DM_response, sigma_e, skipped_targets (target -> reason), if Xenon is computed,
+    Xenon10_bins, Xenon10_signal, Xenon10_obs, Xenon1T_signal, Xenon1T_bkg, Xenon1T_obs, for silicon among the
+    targets, dRdQ_Si (rates per e-h pair, Q = 1 ... CRYSTAL_Q_MAX), and rates: {target: rate} of the targets and
+    rate_targets computed (atoms: E [keV], dRdE, dRdlnE, dRdE_shell {shell: dR/dE} [events/kg/day/keV], target;
+    crystals: the output of rapidd.electron.difrate_electron) (DM_response = -1 if the DM spin is not
+    implemented).
     '''
     from .core import read_atomic_responses, difrate_dS2, difrate_dne_Xenon10, xenon10_bins, ELECTRON_TARGET_SHELLS, XE_SHELLS
     from .alpha_map import jchi_from_dm_spin
     from .electron import difrate_electron, difrate_dQ, check_crystal_couplings, UnsupportedCrystalCouplingError
 
     selected = select_targets(targets, ELECTRON_RATE_TARGETS, "DM-electron target")
+    extra = select_targets(rate_targets, ELECTRON_RATE_TARGETS, "DM-electron target") if len(rate_targets) else ()
+    computed = tuple(t for t in ELECTRON_RATE_TARGETS if t in selected or t in extra)
     # sets the DM-electron coefficients
     result = electron_cross_section(alphas, dm_spin, m_e, dmmass)
     if result['DM_response'] == -1:
         return result
     jchi = jchi_from_dm_spin(dm_spin)
     result['skipped_targets'] = {}
+    result['rates'] = {}
     crystals = []
-    for t in selected:
+    for t in computed:
         if t not in CRYSTAL_TARGETS:
             continue
         try:
@@ -263,16 +284,20 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         except UnsupportedCrystalCouplingError as err:
             result['skipped_targets'][t] = str(err)
             warnings.warn("%s skipped: %s" % (t, err), CrystalTargetSkippedWarning, stacklevel=2)
-    names = tuple(t for t in selected if t in ELECTRON_TARGETS)
+    atoms = tuple(t for t in computed if t in ELECTRON_TARGETS)
+    names = tuple(t for t in atoms if t in selected)
 
     rhoDM = card['rhoDM']
     read_halo(halo_path)
-    for t in names:
+    for t in atoms:
         read_atomic_responses(target=t)
 
     npz = {}
     for t in crystals:
         r = difrate_electron(rhoDM, dmmass, jchi, m_e=m_e, target=t)
+        result['rates'][t] = r
+        if t not in selected:
+            continue
         dq = difrate_dQ(r, Q_max=CRYSTAL_Q_MAX)
         result['dRdQ_' + t] = [float(x) for x in dq['dRdQ']]
         np.savetxt(os.path.join(output_path, 'dRdE_electron_%s.dat' % t), np.column_stack([r['E'], r['dRdE']]),
@@ -291,17 +316,24 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
                                       (t,), "_electron_" + t, modulation_halo_dir=modulation_halo_dir,
                                       day_bins=day_bins, verbose=verbose, save_rates_per_bin=save_rates_per_bin,
                                       restore_halo=halo_path, write_rates=False))
+    rate_shell = {}
+    for t in atoms:
+        k, E, rate_shell[t] = _electron_rates(rhoDM, dmmass, jchi, m_e, t)
+    if atoms:
+        k_keV, E_keV = k[:-1]*1e6, E[:-1]*1e6
+        drde = {t: rate_shell[t].sum(axis=0)/1e6 for t in atoms}
+        for t in atoms:
+            result['rates'][t] = {'E': E_keV, 'dRdE': drde[t], 'dRdlnE': E_keV * drde[t], 'target': t,
+                                  'dRdE_shell': {s: rate_shell[t][i]/1e6
+                                                 for i, s in enumerate(ELECTRON_TARGET_SHELLS[t])}}
+        if "Xe" in atoms:
+            _xenon_s2_results(result, E, rate_shell["Xe"], dmmass)
+
     if not names:
         _save_electron_modulation_rates(output_path, npz, [t for t in selected if t in crystals], modulation)
         if save_npz:
             np.savez(os.path.join(output_path, 'dRdE_electron.npz'), **npz)
         return result
-
-    rate_shell = {}
-    for t in names:
-        k, E, rate_shell[t] = _electron_rates(rhoDM, dmmass, jchi, m_e, t)
-    k_keV, E_keV = k[:-1]*1e6, E[:-1]*1e6
-    drde = {t: rate_shell[t].sum(axis=0)/1e6 for t in names}
 
     npz.update(k_keV=k_keV, E_keV=E_keV)
     for t in names:
@@ -319,14 +351,6 @@ def DDrate_electron_save(card, alphas, dm_spin, m_e, dmmass, output_path, target
         dne = difrate_dne_Xenon10(E, rate_shell["Xe"])
         x10 = difrate_dS2("Xenon10", E, rate_shell["Xe"], dmmass)
         x1t = difrate_dS2("Xenon1T", E, rate_shell["Xe"], dmmass)
-        bins = xenon10_bins()
-
-        result['Xenon10_bins'] = [int(b) for b in bins]
-        result['Xenon10_signal'] = list(x10['signal'])
-        result['Xenon10_obs'] = [int(n) for n in x10['n_obs']]
-        result['Xenon1T_signal'] = x1t['signal']
-        result['Xenon1T_bkg'] = x1t['n_bkg']
-        result['Xenon1T_obs'] = x1t['n_obs']
 
         np.savetxt(os.path.join(output_path, 'dRdne_electron_XENON10.dat'),
                    np.column_stack([dne['ne'], dne['dRdne'], dne['dRdne_shell'].T]),

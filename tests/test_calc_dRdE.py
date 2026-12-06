@@ -1,5 +1,5 @@
 '''Targets and files of the MadDM entry points DDrate_save and DDrate_electron_save, and the
-DM-electron cross section without rates (electron_cross_section, MadDM direct_mode = limit).'''
+DM-electron cross section without rates (electron_cross_section).'''
 import os
 import sys
 
@@ -128,3 +128,30 @@ def test_electron_cross_section(tmp_path, dm_spin, m):
     xs = electron_cross_section(ALPHAS_E, dm_spin, M_E, m)
     assert xs == {"DM_response": res["DM_response"], "sigma_e": res["sigma_e"]}
     assert electron_cross_section(ALPHAS_E, 3, M_E, m) == {"DM_response": -1}
+
+
+def test_rate_targets_are_computed_not_written(tmp_path):
+    '''rate_targets: rates computed (returned in 'rates', with the XENON10 / XENON1T signals for Xenon) but not
+    written; the files are those of targets alone'''
+    (tmp_path / "ar").mkdir()
+    (tmp_path / "all").mkdir()
+    res = DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "ar"), targets=["ar"],
+                               rate_targets=["xe", "si", "ar"], halo_path=rapidd.halo_path)
+    full = DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "all"), targets=["xe", "si", "ar"],
+                                halo_path=rapidd.halo_path)
+    assert sorted(os.listdir(tmp_path / "ar")) == ["dRdE_electron.dat"]
+    with open(tmp_path / "ar" / "dRdE_electron.dat") as f:
+        header = f.readline()
+    assert "drde_Ar" in header and "drde_Xe" not in header
+    assert set(res['rates']) == {"Xe", "Ar", "Si"} == set(full['rates'])
+    assert res['Xenon10_signal'] == full['Xenon10_signal'] and res['Xenon1T_signal'] == full['Xenon1T_signal']
+    assert 'dRdQ_Si' not in res and 'dRdQ_Si' in full
+    xe = np.loadtxt(tmp_path / "all" / "dRdE_electron.dat")
+    np.testing.assert_allclose(res['rates']['Xe']['dRdE'], xe[:, 2], rtol=1e-6)
+    np.testing.assert_allclose(res['rates']['Xe']['E'], xe[:, 1], rtol=1e-6)
+    assert set(res['rates']['Xe']['dRdE_shell']) == set(rapidd.XE_SHELLS)
+    assert all(len(v) == len(res['rates']['Xe']['E']) for v in res['rates']['Xe']['dRdE_shell'].values())
+    assert res['rates']['Si']['target'] == "Si" and res['rates']['Si']['dRdE'].any()
+    # without rate_targets: only the targets
+    assert set(DDrate_electron_save(CARD, ALPHAS_E, 2, M_E, 0.1, str(tmp_path / "ar"), targets=["ar"],
+                                    halo_path=rapidd.halo_path)['rates']) == {"Ar"}
