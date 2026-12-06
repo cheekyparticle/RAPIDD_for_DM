@@ -59,7 +59,7 @@ class Reference:
     window: str
     notes: str
     source: str
-    mass_range: tuple = (0.5, 1e6)
+    mass_range: tuple = (0.5, 1e15)
 
 
 FOG_XE_WINDOW = (1e-4, 200.)     # keV: E_th, E_max of the runNuFloor_*.py scripts of NeutrinoFog
@@ -188,7 +188,7 @@ REFERENCES = {
         notes="coarse reference: LZ form factors, not O'Hare's Gaussian SD form factor (nor the single isotope 131Xe "
               "of the SI fog); halo of NeutrinoFog WIMPFuncs.MeanInverseSpeed_SHM (sig_v = 167, v_esc = 533, "
               "v_lab = 245.6 km/s, lib/halo_table/README.md)",
-        source="arXiv:2109.03116 (github.com/cajohare/NeutrinoFog)", mass_range=(0.01, 1e6)),
+        source="arXiv:2109.03116 (github.com/cajohare/NeutrinoFog)", mass_range=(0.01, 1e15)),
 }
 
 _DME_SIGNAL = "heavy mediator: O_1 contact, F_DM = 1, sigma_e = mu^2 c_1^2/(16 pi m_chi^2 m_e^2)"
@@ -411,11 +411,13 @@ def _first_nonzero_mass(name, limit, masses):
     return hi
 
 
-def default_masses(reference, points=300):
-    """Log grid of DM masses [GeV] over the mass range of the reference, with a dense grid above the first nonzero
-    mass of each limit (where N_ref/sigma is steep)"""
+def default_masses(reference, points=None):
+    """Log grid of DM masses [GeV] over the mass range of the reference (default: at least 300 points and 50 per
+    decade), with a dense grid above the first nonzero mass of each limit (where N_ref/sigma is steep)"""
     ref = REFERENCES[resolve(reference)]
     lo, hi = ref.mass_range
+    if points is None:
+        points = max(300, int(round(50. * np.log10(hi / lo))))
     base = np.geomspace(lo, hi, points)
     extra = []
     for limit in ref.limits:

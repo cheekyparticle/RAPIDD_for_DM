@@ -82,11 +82,23 @@ def test_below_threshold_and_outside_grid(reference, limit):
     m0 = _first_nonzero_mass(reference, limit)
     assert rf.reference_table(reference, limit, 0.99 * m0) == 0.
     assert rf.reference_table(reference, limit, 1e-3) == 0.
-    assert np.isnan(rf.reference_table(reference, limit, 1e9))
+    assert np.isnan(rf.reference_table(reference, limit, 1e16))
     # never negative nor inf just above the first nonzero mass
     for m in m0 * (1. + np.geomspace(1e-6, 1e-1, 40)):
         v = rf.reference_table(reference, limit, m)
         assert np.isfinite(v) and v >= 0.
+
+
+@pytest.mark.parametrize("reference,limit", NUCLEON_CASES)
+def test_nucleon_tables_reach_the_extrapolation_of_the_limits(reference, limit):
+    # the published DM-nucleon limits are extrapolated up to 1e15 GeV in MadDM: the tables reach it, and for
+    # mDM >> m_T they scale as 1/mDM
+    m = np.array([1e7, 1e10, 1e13, 1e15])
+    v = np.array([rf.reference_table(reference, limit, x) for x in m])
+    assert np.all(np.isfinite(v)) and np.all(v > 0.)
+    assert v * m == pytest.approx(np.full(4, v[0] * m[0]), rel=1e-4)
+    assert rf.reference_table(reference, limit, 1e12) == pytest.approx(
+        rf.reference_per_sigma(reference, limit, 1e12), rel=1e-3)
 
 
 @pytest.mark.parametrize("reference,limit", NUCLEON_CASES)
