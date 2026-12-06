@@ -19,7 +19,8 @@ def default_halo():
     rapidd.reset_coefficients()
 
 
-NUCLEON_CASES = [("LZ2024", "SI"), ("LZ2024", "SD_n"), ("LZ2024", "SD_p"), ("PICO60", "SD_p")]
+NUCLEON_CASES = [("LZ2024", "SI"), ("LZ2024", "SD_n"), ("LZ2024", "SD_p"), ("PICO60", "SD_p"),
+                 ("Fog_Xe_OHare2021", "SI"), ("Fog_Xe_OHare2021", "SD_n"), ("Fog_Xe_OHare2021", "SD_p")]
 
 
 def _first_nonzero_mass(reference, limit):
@@ -37,7 +38,7 @@ def test_table_matches_live_computation(reference, limit):
         assert rf.reference_table(reference, limit, m) == pytest.approx(live, rel=1e-3), m
 
 
-@pytest.mark.parametrize("reference", ["LZ2024", "PICO60"])
+@pytest.mark.parametrize("reference", ["LZ2024", "PICO60", "Fog_Xe_OHare2021"])
 def test_table_header_states_the_inputs(reference):
     ref = rf.REFERENCES[reference]
     with open(rf.reference_table_path(reference)) as f:
@@ -92,3 +93,27 @@ def test_registry_entries():
     assert rf.reference_table("XLZD", "SI", 100.) == rf.reference_table("LZ2024", "SI", 100.)
     with pytest.raises(KeyError):
         rf.resolve("LUX")
+
+
+def test_xenon_fog_reference():
+    """Fog_Xe_OHare2021: the LZ signal models with the halo of NeutrinoFog and efficiency 1 on [1e-4, 200] keV, so at
+    100 GeV the SI value is larger than the LZ 2024 one (no efficiency loss)"""
+    fog = rf.REFERENCES["Fog_Xe_OHare2021"]
+    assert fog.target == "Xe" and fog.limits == ("SI", "SD_n", "SD_p")
+    assert fog.signal == rf.REFERENCES["LZ2024"].signal
+    assert "coarse reference" in fog.notes and "Gaussian SD form factor" in fog.notes
+    assert os.path.basename(fog.halo) == "halo_table_SHM_OHare2021.dat" and os.path.isfile(fog.halo)
+    ratio = rf.reference_table("Fog_Xe_OHare2021", "SI", 100.) / rf.reference_table("LZ2024", "SI", 100.)
+    print("fog / LZ 2024 SI at 100 GeV: %.3f" % ratio)
+    assert 1. < ratio < 5.
+    # the full recoil spectrum: the window integral of a flat spectrum is the window width
+    assert rf.window_counts("Fog_Xe_OHare2021", lambda E: np.ones_like(E)) == pytest.approx(200. - 1e-4, rel=1e-6)
+
+
+def test_ohare_halo_table_is_documented():
+    with open(os.path.join(os.path.dirname(ce.PICO60_HALO_PATH), "README.md")) as f:
+        text = f.read()
+    section = text[text.index("halo_table_SHM_OHare2021.dat"):]
+    for item in ("NeutrinoFog", "MeanInverseSpeed_SHM", "sig_v = 167", "v_esc = 533", "v_lab = 245.6",
+                 "arXiv:2109.03116", "calc_halo"):
+        assert item in section, item

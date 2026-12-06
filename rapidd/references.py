@@ -62,19 +62,31 @@ class Reference:
     mass_range: tuple = (0.5, 1e6)
 
 
+FOG_XE_WINDOW = (1e-4, 200.)     # keV: E_th, E_max of the runNuFloor_*.py scripts of NeutrinoFog
+
+
+def _flat_counts(spectrum, window, points=3000):
+    E = np.geomspace(window[0], window[1], points)
+    return np.trapezoid(spectrum(E), E)
+
+
 def _nucleon_window(name):
     from . import chiral_eft as ce
-    return {"LZ_NR_2024.dat": ce.lz_counts, "step at 3.29 keV": ce.pico60_counts}[name]
+    return {"LZ_NR_2024.dat": ce.lz_counts, "step at 3.29 keV": ce.pico60_counts,
+            "flat [1e-4, 200] keV": lambda f: _flat_counts(f, FOG_XE_WINDOW)}[name]
 
 
 WINDOWS = {
     "LZ_NR_2024.dat": "LZ 2024 NR efficiency lib/efficiency_tables/LZ_NR_2024.dat (chiral_eft.lz_counts)",
     "step at 3.29 keV": "PICO-60 step efficiency, 1 above the 3.29 keV Seitz threshold up to 500 keV "
                         "(chiral_eft.pico60_counts)",
+    "flat [1e-4, 200] keV": "efficiency 1 for 1e-4 < E_R < 200 keV (E_th, E_max of the runNuFloor_*.py scripts of "
+                            "NeutrinoFog)",
 }
 
 _LZ_HALO = halo_path
 _PICO60_HALO = os.path.join(base_dir, '..', 'lib', 'halo_table', 'halo_table_SHM_PICO60.dat')
+_OHARE2021_HALO = os.path.join(base_dir, '..', 'lib', 'halo_table', 'halo_table_SHM_OHare2021.dat')
 
 REFERENCES = {
     "LZ2024": Reference(
@@ -96,6 +108,16 @@ REFERENCES = {
               "3.29 keV Seitz threshold; halo: SHM of arXiv:1902.04031 Sec. VI (v0 = 220, vesc = 544, "
               "vEarth = 232 km/s)",
         source="arXiv:1902.04031"),
+    "Fog_Xe_OHare2021": Reference(
+        name="Fog_Xe_OHare2021", target="Xe", limits=("SI", "SD_n", "SD_p"),
+        signal={"SI": "Helm", "SD_n": "HMS2020", "SD_p": "HMS2020"},
+        responses="as LZ2024: Helm form factor (SI), HMS2020 central structure factors with the two-body currents "
+                  "(SD), all the xenon isotopes",
+        halo=_OHARE2021_HALO, window="flat [1e-4, 200] keV",
+        notes="coarse reference: LZ form factors, not O'Hare's Gaussian SD form factor (nor the single isotope 131Xe "
+              "of the SI fog); halo of NeutrinoFog WIMPFuncs.MeanInverseSpeed_SHM (sig_v = 167, v_esc = 533, "
+              "v_lab = 245.6 km/s, lib/halo_table/README.md)",
+        source="arXiv:2109.03116 (github.com/cajohare/NeutrinoFog)", mass_range=(0.01, 1e6)),
 }
 
 # references that reuse the inputs of another one
