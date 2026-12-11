@@ -28,5 +28,5 @@ With the RAPIDD binding energies (those of arXiv:1703.00910, Table II, for 4s ..
 heavy-mediator signal in the XENONnT window ($E_e$ plus the de-excitation photon in [0.04, 0.7] keV, 5 outer shells,
 log-log interpolation of the spectra) agrees with the wimprates formula (`rate_dme`, integrated directly with the same
 eta) within 0.5% at 0.1 and 0.5 GeV. The ratio S_RAPIDD/S_wimprates of
-`lib/experiments/XENONnT/XENONnT_DMe_SI_RAPIDD_FF.dat` (column 3) underestimates S_wimprates by 1.6 - 2.3% (linear
+`lib/experiments/XENONnT/XENONnT_2026_DMe_SI_RAPIDD_FF.dat` (column 3) underestimates S_wimprates by 1.6 - 2.3% (linear
 interpolation of its 80-point wimprates spectra), hence the 3% tolerance of `tests/test_dme_references.py`.

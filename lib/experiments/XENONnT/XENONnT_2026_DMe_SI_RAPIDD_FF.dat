@@ -1,5 +1,5 @@
 # XENONnT S2-only DM-electron limit (arXiv:2601.11296, 90% CL after the power constraint, heavy mediator
-# F_DM = 1) rescaled to the RAPIDD atomic responses: sigma_e = XENONnT_DMe_SI.dat x S_wimprates/S_RAPIDD,
+# F_DM = 1) rescaled to the RAPIDD atomic responses: sigma_e = XENONnT_2026_DMe_SI.dat x S_wimprates/S_RAPIDD,
 # with S the rate in E_ER = E_e + E_deexcitation in [0.04, 0.7] keV (5 outer shells, same halo).
 # Approximate: the XENONnT efficiency and charge yield are not included. Written by
 # examples/xenonnt_dme_limit_rapidd_ff.py.

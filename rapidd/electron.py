@@ -739,7 +739,7 @@ def electron_limits_vs_mass(experiment, masses, set_coefficients, rhoDM=PAPER_HA
 ########################################################################################
 # Signal windows of the published DM-electron limits (heavy mediator, F_DM = 1)
 ########################################################################################
-# Used by the references XENONnT_S2only, DAMICM2025 and DarkSide50 of rapidd.references (window_counts):
+# Used by the references XENONnT_2026_e, DAMICM2025 and DarkSide50 of rapidd.references (window_counts):
 #   XENONnT S2-only (arXiv:2601.11296): E_ER = E_e + E_deexcitation in the region of interest [0.04, 0.7] keV (5 outer
 #   shells, as examples/xenonnt_dme_limit_rapidd_ff.py), efficiency 1 (not yet reported by XENONnT);
 #   DAMIC-M (arXiv:2503.14617): sum_{Q=2..4} eps_Q R_Q with the pattern efficiencies (as

@@ -46,10 +46,12 @@ def _chiral_rates(rhoDM, dmmass, energies, couplings, targets=NUCLEAR_TARGET_NAM
             for target in targets}
 
 
-def nucleon_counts_mdm(card, alphaq, dmmass, references=("LZ2024", "PICO60"), halo_path=halo_path):
+def nucleon_counts_mdm(card, alphaq, dmmass, references=("LZ2024", "PICO60", "XENONnT_2025", "XENONnT_2026"),
+                       halo_path=halo_path):
     '''Inputs of the ratios R = N_model / N_ref(sigma) of the DM-nucleon limits of MadDM, per reference
     (rapidd.references: 'LZ2024', xenon with the LZ 2024 efficiency, also used for XLZD; 'PICO60', 19F with the
-    step efficiency at 3.29 keV): {reference: {'model', 'SI', 'SD', 'SD_p_only', 'SD_n_only' (expected signal of the
+    step efficiency at 3.29 keV; 'XENONnT_2025', 'XENONnT_2026', xenon with the XENONnT NR efficiencies in
+    [0.5, 5] keV): {reference: {'model', 'SI', 'SD', 'SD_p_only', 'SD_n_only' (expected signal of the
     model [events/kg/day] at rho = 0.3 GeV/cm^3, rapidd.chiral_eft.model_counts), 'ref_per_sigma': {limit: N_ref/
     sigma [events/kg/day per cm^2] of the shipped table (rapidd.references.reference_table)}, 'limits': the limits
     ordered by preference (rapidd.chiral_eft.preferred_limits), 'si_fraction': N_SI / (N_SI + N_SD) (nan without

@@ -133,6 +133,7 @@ _ELECTRON_WINDOWS = {"n_e >= 1 (whole ionization signal)": _ionization_counts,
 def _nucleon_window(name):
     from . import chiral_eft as ce
     return {"LZ_NR_2024.dat": ce.lz_counts, "step at 3.29 keV": ce.pico60_counts,
+            "XENONnT_NR_2025.dat": ce.xenonnt2025_counts, "XENONnT_NR_2026.dat": ce.xenonnt2026_counts,
             "flat [1e-4, 200] keV": lambda f: _flat_counts(f, FOG_XE_WINDOW)}[name]
 
 
@@ -140,6 +141,10 @@ WINDOWS = {
     "LZ_NR_2024.dat": "LZ 2024 NR efficiency lib/efficiency_tables/LZ_NR_2024.dat (chiral_eft.lz_counts)",
     "step at 3.29 keV": "PICO-60 step efficiency, 1 above the 3.29 keV Seitz threshold up to 500 keV "
                         "(chiral_eft.pico60_counts)",
+    "XENONnT_NR_2025.dat": "XENONnT (2025) NR efficiency lib/efficiency_tables/XENONnT_NR_2025.dat, 0.51 - 5 keV "
+                           "(chiral_eft.xenonnt2025_counts)",
+    "XENONnT_NR_2026.dat": "XENONnT (2026) S2-only NR efficiency lib/efficiency_tables/XENONnT_NR_2026.dat, "
+                           "0.5 - 5 keV (chiral_eft.xenonnt2026_counts)",
     "flat [1e-4, 200] keV": "efficiency 1 for 1e-4 < E_R < 200 keV (E_th, E_max of the runNuFloor_*.py scripts of "
                             "NeutrinoFog)",
     "n_e >= 1 (whole ionization signal)": "efficiency 1 over the whole ionization signal: the rate integrated over "
@@ -179,6 +184,33 @@ REFERENCES = {
               "3.29 keV Seitz threshold; halo: SHM of arXiv:1902.04031 Sec. VI (v0 = 220, vesc = 544, "
               "vEarth = 232 km/s)",
         source="arXiv:1902.04031"),
+    "XENONnT_2025": Reference(
+        name="XENONnT_2025", target="Xe", limits=("SI", "SD_n"),
+        signal={"SI": "Helm", "SD_n": "Klos2013"},
+        responses="Helm form factor (SI: isoscalar O_1, sigma = mu_N^2 c^2/pi with (m_p + m_n)/2); Klos2013 "
+                  "structure factors with the two-body currents, central value of the band (the 'median' of the "
+                  "paper; SD: axial-vector coupling to the neutron, sigma = 3 mu_N^2 c^2/(16 pi))",
+        halo=_LZ_HALO, window="XENONnT_NR_2025.dat",
+        notes="the inputs stated in the paper (Lewin-Smith Helm SI, Klos et al. 2013 SD, SHM of arXiv:2105.00599); "
+              "integrated efficiency instead of the 4D binned likelihood (cS2, S1 BDT, S2 BDT, S2/dt), nominal "
+              "yields (median YBe L_y, Q_y: the yield gives a 34% signal-efficiency uncertainty at 6 GeV), "
+              "power-constrained limits of Fig. 3; the spectra of the collaboration (wimprates v0.5.0, the "
+              "wimp_si JSONs of the data release) give an SI N_ref 10% lower at 3 GeV, 4.6% at 6 GeV, 2.7% at "
+              "12 GeV (halo normalization and Earth velocity of wimprates)",
+        source="arXiv:2409.17868"),
+    "XENONnT_2026": Reference(
+        name="XENONnT_2026", target="Xe", limits=("SI", "SD_n"),
+        signal={"SI": "Helm", "SD_n": "HMS2020"},
+        responses="as LZ2024: Helm form factor (SI), HMS2020 central structure factors with the two-body currents "
+                  "(SD_n)",
+        halo=_LZ_HALO, window="XENONnT_NR_2026.dat",
+        notes="the inputs stated in the paper (Lewin-Smith Helm SI, the SD form factor of Hoferichter, Menendez, "
+              "Schwenk arXiv:2007.08529 taken as the HMS2020 central value, SHM of arXiv:2105.00599); integrated "
+              "efficiency instead of the binned cS2 likelihood, nominal charge yield (t_qy = 0), power-constrained "
+              "limits of Fig. 4 (3 - 8 GeV); the published SD_n limit is the SI one times 1.557e5 at all masses, "
+              "while the HMS2020 spectrum gives N_SI/N_SD = 1.39e5 (3 GeV) - 1.51e5 (8 GeV); the spectra of the "
+              "collaboration (wimprates v0.5.0) give an SI N_ref 10% lower at 3 GeV, 4.2% at 6 GeV",
+        source="arXiv:2601.11296"),
     "Fog_Xe_OHare2021": Reference(
         name="Fog_Xe_OHare2021", target="Xe", limits=("SI", "SD_n", "SD_p"),
         signal={"SI": "Helm", "SD_n": "HMS2020", "SD_p": "HMS2020"},
@@ -194,8 +226,8 @@ REFERENCES = {
 _DME_SIGNAL = "heavy mediator: O_1 contact, F_DM = 1, sigma_e = mu^2 c_1^2/(16 pi m_chi^2 m_e^2)"
 _DME_MASSES = (5e-4, 100.)
 REFERENCES.update({
-    "XENONnT_S2only": Reference(
-        name="XENONnT_S2only", target="Xe", limits=("e",), signal={"e": _DME_SIGNAL},
+    "XENONnT_2026_e": Reference(
+        name="XENONnT_2026_e", target="Xe", limits=("e",), signal={"e": _DME_SIGNAL},
         responses="Essig2017", halo=_LZ_HALO, window="XENONnT E_ER in [0.04, 0.7] keV",
         notes="Essig2017: the ionization form factors of arXiv:1206.2644, 1703.00910 (wimprates v0.5.0 tables, "
               "lib/atomic_responses/Essig2017), 5 outer shells 4s ... 5p, as the collaboration (wimprates); ER signal "
@@ -217,7 +249,7 @@ REFERENCES.update({
               "collaboration (arXiv:1802.06998); all the argon shells",
         source="arXiv:2207.11968", mass_range=_DME_MASSES),
 })
-ELECTRON_REFERENCES = ("XENONnT_S2only", "DAMICM2025", "DarkSide50")
+ELECTRON_REFERENCES = ("XENONnT_2026_e", "DAMICM2025", "DarkSide50")
 
 # DM-electron neutrino fogs of B. Carew, A. R. Caddell, T. N. Maity, C. A. J. O'Hare, arXiv:2312.04303 (heavy
 # mediator, SHM of arXiv:2105.00599, the paper's ref. 100): coarse references with the responses of the limit of the
@@ -282,7 +314,7 @@ def electron_reference_rate(reference, mDM, sigma):
             set_any_Ecoeff(0., op)
             set_any_Ecoeff(0., op, interaction="long-range")
         set_any_Ecoeff(coeff_from_sigma_e(sigma, mDM), 1)
-        shells = _XENONNT_SHELLS if ref.name == "XENONnT_S2only" else None
+        shells = _XENONNT_SHELLS if ref.name == "XENONnT_2026_e" else None
         if ref.responses == "Catena2019" and _loaded_responses(ref.target) is None:
             from .core import read_atomic_responses
             read_atomic_responses(response_index=1, target=ref.target)

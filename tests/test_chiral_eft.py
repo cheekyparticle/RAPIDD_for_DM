@@ -373,6 +373,11 @@ def test_preferred_limits_follow_the_dominant_signal():
     assert ce.preferred_limits(ce.model_counts(sdn, 50., "LZ2024"), "LZ2024") == ("SD_n", "SI", "SD_p")
     assert ce.preferred_limits(ce.model_counts(sdp, 50., "LZ2024"), "LZ2024") == ("SD_p", "SI", "SD_n")
     assert ce.preferred_limits(ce.model_counts(sdn, 50., "PICO60"), "PICO60") == ("SD_p",)
+    # XENONnT publishes SI and SD_n only: an SD_p-dominated model uses SD_n first (an SD count, closer in shape)
+    for ref in ("XENONnT_2025", "XENONnT_2026"):
+        assert ce.preferred_limits(ce.model_counts(sdp, 6., ref), ref) == ("SD_n", "SI")
+        assert ce.preferred_limits(ce.model_counts(sdn, 6., ref), ref) == ("SD_n", "SI")
+        assert ce.preferred_limits(ce.model_counts(si, 6., ref), ref) == ("SI", "SD_n")
 
 
 def test_isoscalar_SI_ratio_is_one():
@@ -480,7 +485,11 @@ def test_nucleon_counts_mdm():
     from rapidd.alpha_map import chiral_couplings_mdm
     alphaq = {'alpha_u': (1e-9, 0., 1e-6, 0.), 'alpha_d': (2e-9, 0., 0., 0.)}
     out = nucleon_counts_mdm(CARD, alphaq, 50.)
-    assert set(out) == {"LZ2024", "PICO60"}
+    assert set(out) == {"LZ2024", "PICO60", "XENONnT_2025", "XENONnT_2026"}
+    for ref in ("XENONnT_2025", "XENONnT_2026"):
+        assert out[ref]["model"] > 0. and set(out[ref]["ref_per_sigma"]) == {"SI", "SD_n"}
+        assert out[ref]["model"] == pytest.approx(ce.model_counts(chiral_couplings_mdm(CARD, alphaq, 50.), 50., ref,
+                                                                    halo=rapidd.halo_path)["model"], rel=1e-10)
     assert out["LZ2024"]["limits"][0] in ("SI", "SD_n", "SD_p") and out["PICO60"]["limits"] == ("SD_p",)
     assert out["PICO60"]["ref_per_sigma"] == {"SD_p": reference_table("PICO60", "SD_p", 50.)}
     counts = ce.model_counts(chiral_couplings_mdm(CARD, alphaq, 50.), 50., "LZ2024", halo=rapidd.halo_path)
@@ -491,3 +500,124 @@ def test_nucleon_counts_mdm():
     si_only = nucleon_counts_mdm(CARD, {'alpha_u': (1e-9, 0., 0., 0.)}, 50.)
     assert si_only["LZ2024"]["si_fraction"] == pytest.approx(1.)
     assert np.isnan(nucleon_counts_mdm(CARD, {'alpha_u': (0., 0., 0., 0.)}, 50.)["LZ2024"]["si_fraction"])
+
+
+########################################################################################
+# XENONnT (2025) and (2026): efficiencies, Klos2013 and the ratios at the limit
+########################################################################################
+def test_xenonnt_efficiencies():
+    """the efficiency tables are read as written (lib/efficiency_tables/XENONnT_NR_202x.dat): ranges, peaks and
+    a few values"""
+    for year, (E0, Epeak, peak) in {"2025": (0.51, 3.5, 0.1418), "2026": (0.5, 2.5, 0.1294)}.items():
+        t = np.loadtxt(ce.XENONNT_EFF_PATHS[year])
+        E, eff = ce.xenonnt_efficiency(year)
+        assert E[0] == pytest.approx(E0) and E[-1] == pytest.approx(5.)
+        assert t[:, 1].max() == pytest.approx(peak, abs=5e-4)
+        assert t[np.argmax(t[:, 1]), 0] == pytest.approx(Epeak, abs=0.2)
+        assert np.all(eff >= 0.) and np.all(eff < 0.2)
+        np.testing.assert_allclose(np.interp(t[:, 0], E, eff), t[:, 1], rtol=0.02, atol=1e-5)
+    # the integral of a flat spectrum is the integral of the efficiency
+    for year in ("2025", "2026"):
+        t = np.loadtxt(ce.XENONNT_EFF_PATHS[year])
+        assert ce.xenonnt_counts(lambda E: np.ones_like(E), year) == pytest.approx(
+            np.trapezoid(t[:, 1], t[:, 0]), rel=1e-3)
+
+
+@pytest.mark.parametrize("reference", ["XENONnT_2025", "XENONnT_2026"])
+def test_xenonnt_window_is_0p5_to_5_keV(reference):
+    """nothing is counted outside [0.5, 5] keV (both analyses truncate the recoil spectrum there)"""
+    from rapidd.references import window_counts
+    below = window_counts(reference, lambda E: np.where(np.asarray(E) < 0.5, 1., 0.))
+    above = window_counts(reference, lambda E: np.where(np.asarray(E) > 5., 1., 0.))
+    inside = window_counts(reference, lambda E: np.ones_like(E))
+    assert below == 0. and above == 0. and inside > 0.
+    # a light WIMP whose recoils all lie below 0.5 keV gives no reference signal
+    from rapidd.references import reference_table
+    assert reference_table(reference, "SI", 1.) == 0. and reference_table(reference, "SD_n", 1.) == 0.
+
+
+# S_N of wimprates v0.5.0 (data/sd/structure_f_erec_xe.pkl) at E_R = 0, 10, 25 keV
+_WIMPRATES_SD = {(129, "n", "central"): (0.16216111, 0.08912664, 0.03385045),
+                 (131, "n", "central"): (0.12690607, 0.06902768, 0.03202971),
+                 (129, "n", "up"): (0.18482088, 0.10213434, 0.03933458),
+                 (129, "n", "down"): (0.13950135, 0.07611893, 0.02836633),
+                 (129, "p", "central"): (0.00468501, 0.0030073, 0.00150245)}
+
+# Klos et al. 2013, Table IV: S_n (1b+2b min, max) = exp(-u) sum_n c_n u^n, u = p^2 b^2/2
+_KLOS_TABLE_IV = {
+    129: (2.2853, (0.146535, -0.409290, 0.521423, -0.374011, 0.162155, -0.0424842, 0.00674911, -6.33434e-4,
+                   3.20266e-5, -6.54245e-7),
+          (0.179056, -0.508334, 0.657560, -0.477988, 0.209437, -0.0554186, 0.00889251, -8.42977e-4, 4.30517e-5,
+           -8.88774e-7)),
+    131: (2.2905, (0.111627, -0.308602, 0.474842, -0.375201, 0.182382, -0.0539711, 0.00944180, -9.34456e-4,
+                   4.73386e-5, -9.01514e-7),
+          (0.136735, -0.393930, 0.617924, -0.488443, 0.234645, -0.0681357, 0.0116393, -0.00111487, 5.34878e-5,
+           -9.03594e-7))}
+
+
+def test_klos2013_tables_are_wimprates():
+    """Klos2013_SD.txt reproduces the wimprates v0.5.0 structure factors; central = (up + down)/2"""
+    for (A, N, a), values in _WIMPRATES_SD.items():
+        np.testing.assert_allclose(ce.klos2013_structure_factor(A, N, [0., 10., 25.], a), values, rtol=3e-6)
+    E = np.linspace(0., 50., 11)
+    for A in ce.KLOS2013_ISOTOPES:
+        for N in "np":
+            S = {a: ce.klos2013_structure_factor(A, N, E, a) for a in ce.KLOS2013_ASSUMPTIONS}
+            np.testing.assert_allclose(S["central"], 0.5 * (S["up"] + S["down"]), rtol=1e-6)
+    assert ce.klos2013_structure_factor(129, "n", 1e3) == 0.
+    with pytest.raises(ValueError):
+        ce.klos2013_structure_factor(132, "n", 1.)
+
+
+def test_klos2013_tables_against_the_fits_of_the_paper():
+    """the hand-traced band of wimprates against the Table IV fits of Klos et al. 2013 (1b+2b): central /
+    mean(min, max) within 3% for E_R < 10 keV (129Xe: -0.4 ... +2%, 131Xe: +2.0 ... +2.4%)"""
+    from rapidd.core import amu
+    E = np.linspace(0., 10., 21)
+    for A, (b, cmin, cmax) in _KLOS_TABLE_IV.items():
+        mT = {129: 128.9047794, 131: 130.9050824}[A] * amu
+        u = (np.sqrt(2. * mT * E * 1e-6) * b / ce.HBARC)**2 / 2.
+        smin = np.exp(-u) * np.polyval(cmin[::-1], u)
+        smax = np.exp(-u) * np.polyval(cmax[::-1], u)
+        ratio = ce.klos2013_structure_factor(A, "n", E) / (0.5 * (smin + smax))
+        print(A, np.round(ratio, 4))
+        assert np.all(np.abs(ratio - 1.) < 0.03)
+
+
+def test_klos2013_normalization_is_hms():
+    """same normalization as HMS2020 (S_N(0) = (2J+1)(J+1)/(pi J) <S_N>^2 with the two-body currents): at q -> 0
+    the neutron-only Klos2013 rate is within 3% of the HMS2020 central one"""
+    m, c = 50., 1e-6
+    E = np.array([1e-4])
+    klos = ce.difrate_klos2013(0.3, m, E, c, "n")
+    hms = ce.difrate_chiral(0.3, m, E, ce.ChiralCouplings(c4A=(0., c)), "Xe")[0]
+    print("Klos2013 / HMS2020 at q -> 0: %.4f" % (klos[0] / hms))
+    assert klos[0] / hms == pytest.approx(1., abs=0.03)
+    # j_chi scaling as the chiral EFT SD rates
+    assert ce.difrate_klos2013(0.3, m, E, c, "n", jchi=1.)[0] == pytest.approx(klos[0] * 2. / 0.75, rel=1e-12)
+    with pytest.raises(ValueError):
+        ce.difrate_klos2013(0.3, m, E, c, "n", target="Ge")
+
+
+@pytest.mark.parametrize("reference", ["XENONnT_2025", "XENONnT_2026"])
+@pytest.mark.parametrize("m", [4., 6., 10.])
+def test_xenonnt_ratios_at_the_limit(reference, m):
+    """isoscalar SI at sigma_SI (mu_N): R = N(HKMS)/N(Helm) ~ 1; neutron-only SD at sigma_SD_n: R = 1 for XENONnT
+    (2026) (HMS2020 reference), R = N(HMS2020)/N(Klos2013) = 0.96 - 0.98 for XENONnT (2025); reference halo (SHM)"""
+    from rapidd.references import reference_table
+    c = 1e-8
+    R_si = _ratio(ce.couplings_standard_SI(c), m, "SI", _sigma_SI(c, m, ce.mnucleon), reference, rapidd.halo_path)
+    assert R_si == pytest.approx(1., abs=0.03)
+    c4 = 1e-6
+    n_only = ce.ChiralCouplings(c4A=(0., c4))
+    R_sd = _ratio(n_only, m, "SD_n", _sigma_SD(c4, m, ce.mneutron), reference, rapidd.halo_path)
+    if reference == "XENONnT_2026":
+        assert R_sd == pytest.approx(1., rel=1e-3)
+    else:
+        hms = ce.xenonnt_counts(lambda E: ce.difrate_chiral(0.3, m, E, n_only, "Xe"), "2025")
+        klos = ce.xenonnt_counts(lambda E: ce.difrate_klos2013(0.3, m, E, c4, "n"), "2025")
+        assert R_sd == pytest.approx(hms / klos, rel=1e-3)
+        print("XENONnT (2025), %g GeV: N(HMS2020)/N(Klos2013) = %.4f" % (m, R_sd))
+        assert 0.94 < R_sd < 1.0
+    assert reference_table(reference, "SD_n", m) > 0.
+

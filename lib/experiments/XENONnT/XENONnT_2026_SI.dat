@@ -1,0 +1,12 @@
+# 90% CL upper limit (power-constrained at -1 sigma) on the spin-independent DM-nucleon cross section from XENONnT,
+# Light Dark Matter Search with 7.8 Tonne-Year of Ionization-Only Data in XENONnT, arXiv:2601.11296, PRL 137, 051003 (2026), for an exposure of 7.83 tonne-years (SR0 + SR1 + SR2, S2-only).
+# Solid black curve of Fig. 4(a), extracted from the vector paths of the published figure (linear mass axis and
+# log cross-section axis calibrated on the major tick marks, residual < 3e-5 dex); the vertices of the path are at integer masses.
+# rho_DM = 0.3 GeV/cm^3. Outside the tabulated masses the limit is not defined.
+# DM mass [GeV]          sigma_SI [cm^2]
+       3.000000    3.69932347783e-43
+       4.000000    2.17904998715e-44
+       5.000000    5.97137676357e-45
+       6.000000    3.06758731502e-45
+       7.000000    2.80514514759e-45
+       8.000000    4.17359708696e-45

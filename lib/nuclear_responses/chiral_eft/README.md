@@ -7,10 +7,11 @@ Fit coefficients of the chiral EFT responses used by `rapidd/chiral_eft.py`, for
 | `HKMS2019_SI.txt` | SI responses M, Phi'' (isospin +, -), F_pi, F_b | arXiv:1812.05617, ChiralEFT4DM notebook v1.0 | 19F, 40Ar, 70-76Ge, 128-136Xe |
 | `HMS2020_SD.txt` | one-body SD responses Sigma', Sigma'' (p, n) | arXiv:2007.08529, App. E | 19F, 73Ge, 129Xe, 131Xe |
 | `Hu2022_SD.txt` | one-body SD responses Sigma', Sigma'' (+, -) of three chiral interactions | arXiv:2109.00193, AbInitio4DarkMatter notebook | 19F, 73Ge, 129Xe, 131Xe |
+| `Klos2013_SD.txt` | SD structure factors S_n(E_R), S_p(E_R) (1b + 2b currents, central and band) | arXiv:1304.7684 Fig. 6, as tabulated by wimprates v0.5.0 | 129Xe, 131Xe |
 | `spin_expectation.txt` | <S_p>, <S_n> of the SD tables | arXiv:2007.08529 Table 4, AbInitio4DarkMatter notebook | 19F, 73Ge, 129Xe, 131Xe |
 
 All the fits have the form F(u) = exp(-u/2) sum_{k=0}^{5} a_k u^k with u = (q b)^2/2 (not the y = (q b/2)^2 of the
-NREFT tables).
+NREFT tables); `Klos2013_SD.txt` is a table in E_R.
 
 ## Formats
 
@@ -18,6 +19,7 @@ NREFT tables).
     HMS2020_SD.txt        A  Z  O  N    L  J  b  a0 ... a5
     Hu2022_SD.txt         A  Z  O  tau  L  interaction  J  b  a0 ... a5
     spin_expectation.txt  A  Z  model  interaction  S_p  S_n
+    Klos2013_SD.txt       E_R [keV]  S_<N>_<A>_<central|up|down> (N = n, p; A = 129, 131)
 
 - O: `M` = F^M, `Ppp` = F^Phi'', `Pi` = F_pi, `B` = F_b (SI); `Sp` = Sigma', `Spp` = Sigma'' (SD).
 - tau: `+`, `-` with F_+- = F_p +- F_n (not divided by 2, unlike the NREFT tables); `0` for F_pi and F_b. N: `p`, `n`.
@@ -42,3 +44,9 @@ NREFT tables).
   in the notebook). The LZ 2024 SD limits use the spread of the three interactions as the nuclear uncertainty:
   `rapidd.chiral_eft` takes the envelope of their rates for rho = 0.08 ... 0.12 fm^-3 as the band and their mean at
   0.10 fm^-3 as the central value.
+- `Klos2013_SD.txt`: Klos, Menéndez, Gazit, Schwenk, PRD 88, 083516 (2013), Fig. 6 (1b + 2b currents), as traced
+  by wimprates v0.5.0 (github.com/JelleAalbers/wimprates, tag v0.5.0, commit 7aa10e3,
+  `wimprates/data/sd/structure_f_erec_xe.pkl`; MIT licence, Copyright (c) 2018 Jelle Aalbers, text in
+  `LICENSE_wimprates`), rows 0 - 200 keV. Normalization of `HMS2020_SD.txt`; `central` = (up + down)/2 is the
+  "median" of the XENONnT (2025) SD-neutron limit (arXiv:2409.17868), the reference signal model `Klos2013` of
+  `rapidd.references`.

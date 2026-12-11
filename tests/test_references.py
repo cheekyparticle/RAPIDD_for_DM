@@ -20,7 +20,8 @@ def default_halo():
 
 
 NUCLEON_CASES = [("LZ2024", "SI"), ("LZ2024", "SD_n"), ("LZ2024", "SD_p"), ("PICO60", "SD_p"),
-                 ("Fog_Xe_OHare2021", "SI"), ("Fog_Xe_OHare2021", "SD_n"), ("Fog_Xe_OHare2021", "SD_p")]
+                 ("Fog_Xe_OHare2021", "SI"), ("Fog_Xe_OHare2021", "SD_n"), ("Fog_Xe_OHare2021", "SD_p"),
+                 ("XENONnT_2025", "SI"), ("XENONnT_2025", "SD_n"), ("XENONnT_2026", "SI"), ("XENONnT_2026", "SD_n")]
 
 
 def _first_nonzero_mass(reference, limit):
@@ -38,8 +39,8 @@ def test_table_matches_live_computation(reference, limit):
         assert rf.reference_table(reference, limit, m) == pytest.approx(live, rel=1e-3), m
 
 
-@pytest.mark.parametrize("reference", ["LZ2024", "PICO60", "Fog_Xe_OHare2021", "XENONnT_S2only", "DAMICM2025",
-                                       "DarkSide50"])
+@pytest.mark.parametrize("reference", ["LZ2024", "PICO60", "XENONnT_2025", "XENONnT_2026", "Fog_Xe_OHare2021",
+                                       "XENONnT_2026_e", "DAMICM2025", "DarkSide50"])
 def test_table_header_states_the_inputs(reference):
     ref = rf.REFERENCES[reference]
     with open(rf.reference_table_path(reference)) as f:
@@ -52,7 +53,7 @@ def test_table_header_states_the_inputs(reference):
     assert "rho = 0.3" in header and "j_chi = 1/2" in header
 
 
-ELECTRON_CASES = [("XENONnT_S2only", "e"), pytest.param("DAMICM2025", "e", marks=pytest.mark.skipif(
+ELECTRON_CASES = [("XENONnT_2026_e", "e"), pytest.param("DAMICM2025", "e", marks=pytest.mark.skipif(
     not os.environ.get("RAPIDD_QCDARK1_DIR"), reason="QCDark1 responses not available")), ("DarkSide50", "e")]
 
 
@@ -67,7 +68,7 @@ def test_electron_table_matches_live_computation(reference, limit):
         assert rf.reference_table(reference, limit, m) == pytest.approx(live, rel=1e-3), m
 
 
-@pytest.mark.parametrize("reference,limit", [("XENONnT_S2only", "e"), ("DAMICM2025", "e"), ("DarkSide50", "e")])
+@pytest.mark.parametrize("reference,limit", [("XENONnT_2026_e", "e"), ("DAMICM2025", "e"), ("DarkSide50", "e")])
 def test_electron_below_threshold_and_outside_grid(reference, limit):
     m0 = _first_nonzero_mass(reference, limit)
     assert rf.reference_table(reference, limit, 0.99 * m0) == 0.
@@ -126,6 +127,18 @@ def test_registry_entries():
     assert lz.halo == rapidd.halo_path
     assert pico.target == "F" and pico.limits == ("SD_p",) and pico.signal == {"SD_p": "Fitz2012"}
     assert pico.halo == ce.PICO60_HALO_PATH and "approximation" in pico.notes
+    # XENONnT (2025) and (2026): SI and SD_n only, the signal models stated in the papers, the SHM halo
+    x25, x26 = rf.REFERENCES["XENONnT_2025"], rf.REFERENCES["XENONnT_2026"]
+    assert x25.target == x26.target == "Xe" and x25.limits == x26.limits == ("SI", "SD_n")
+    assert x25.signal == {"SI": "Helm", "SD_n": "Klos2013"} and x26.signal == {"SI": "Helm", "SD_n": "HMS2020"}
+    assert x25.halo == x26.halo == rapidd.halo_path
+    assert (x25.window, x26.window) == ("XENONnT_NR_2025.dat", "XENONnT_NR_2026.dat")
+    assert (x25.source, x26.source) == ("arXiv:2409.17868", "arXiv:2601.11296")
+    for x in (x25, x26):
+        assert "integrated efficiency" in x.notes and "power-constrained" in x.notes and "wimprates" in x.notes
+    # the DM-electron reference of the same S2-only paper is distinct (other window and limit)
+    assert rf.REFERENCES["XENONnT_2026_e"].limits == ("e",) and "XENONnT_S2only" not in rf.REFERENCES
+    assert rf.ELECTRON_REFERENCES[0] == "XENONnT_2026_e"
     # XLZD: the LZ 2024 inputs (its efficiency is not published)
     assert rf.resolve("XLZD") == "LZ2024"
     assert rf.reference_table("XLZD", "SI", 100.) == rf.reference_table("LZ2024", "SI", 100.)
@@ -157,7 +170,7 @@ def test_ohare_halo_table_is_documented():
         assert item in section, item
 
 
-FOGS = {"Xe": ("XENONnT_S2only", "Essig2017"), "Si": ("DAMICM2025", "QCDark1"), "Ar": ("DarkSide50", "Catena2019")}
+FOGS = {"Xe": ("XENONnT_2026_e", "Essig2017"), "Si": ("DAMICM2025", "QCDark1"), "Ar": ("DarkSide50", "Catena2019")}
 
 
 @pytest.mark.parametrize("target", ["Xe", "Si", "Ar"])

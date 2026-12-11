@@ -1,7 +1,7 @@
 """XENONnT S2-only DM-electron limit (arXiv:2601.11296, heavy mediator, F_DM = 1) rescaled to the
 RAPIDD atomic responses (W_1 of arXiv:1912.08204, DarkART).
 
-The published limit (black curves of Fig. 4(d), lib/experiments/XENONnT/XENONnT_DMe_SI.dat) is
+The published limit (black curves of Fig. 4(d), lib/experiments/XENONnT/XENONnT_2026_DMe_SI.dat) is
 computed with wimprates and the ionization form factors of Essig, Volansky, Yu (arXiv:1703.00910,
 ddlDM tables). The data release has no response matrix for electronic recoils, so the limit cannot
 be recomputed with the RAPIDD spectrum. It is rescaled by the ratio of the signals,
@@ -18,7 +18,7 @@ released, are not included (with [0.1, 0.7] keV the ratio decreases by up to 20%
 
 Requires wimprates (pip install wimprates); run from the repository root with the library built:
     python examples/xenonnt_dme_limit_rapidd_ff.py
-It writes lib/experiments/XENONnT/XENONnT_DMe_SI_RAPIDD_FF.dat.
+It writes lib/experiments/XENONnT/XENONnT_2026_DMe_SI_RAPIDD_FF.dat.
 """
 import os
 import sys
@@ -38,8 +38,8 @@ with warnings.catch_warnings():
 
 E_ROI = (0.04, 0.7)  # keV, arXiv:2601.11296
 SHELLS = ('4s', '4p', '4d', '5s', '5p')
-LIMIT_IN = os.path.join(rapidd.core.experiments_dir, 'XENONnT', 'XENONnT_DMe_SI.dat')
-LIMIT_OUT = os.path.join(rapidd.core.experiments_dir, 'XENONnT', 'XENONnT_DMe_SI_RAPIDD_FF.dat')
+LIMIT_IN = os.path.join(rapidd.core.experiments_dir, 'XENONnT', 'XENONnT_2026_DMe_SI.dat')
+LIMIT_OUT = os.path.join(rapidd.core.experiments_dir, 'XENONnT', 'XENONnT_2026_DMe_SI_RAPIDD_FF.dat')
 
 # with recent scipy dme_ionization_ff returns an array of length 1 to quad: return a scalar
 _ff = wr.electron.dme_ionization_ff
@@ -98,7 +98,7 @@ def main():
     r = ratios(m)
     with open(LIMIT_OUT, 'w') as f:
         f.write('# XENONnT S2-only DM-electron limit (arXiv:2601.11296, 90% CL after the power constraint, heavy mediator\n'
-                '# F_DM = 1) rescaled to the RAPIDD atomic responses: sigma_e = XENONnT_DMe_SI.dat x S_wimprates/S_RAPIDD,\n'
+                '# F_DM = 1) rescaled to the RAPIDD atomic responses: sigma_e = XENONnT_2026_DMe_SI.dat x S_wimprates/S_RAPIDD,\n'
                 '# with S the rate in E_ER = E_e + E_deexcitation in [0.04, 0.7] keV (5 outer shells, same halo).\n'
                 '# Approximate: the XENONnT efficiency and charge yield are not included. Written by\n'
                 '# examples/xenonnt_dme_limit_rapidd_ff.py.\n'

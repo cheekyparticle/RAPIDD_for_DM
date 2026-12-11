@@ -849,6 +849,83 @@ def pico60_counts(spectrum_fn):
     return np.trapezoid(spectrum_fn(E), E)
 
 
+# XENONnT NR efficiencies (lib/efficiency_tables, see their headers): XENONnT (2025), arXiv:2409.17868, from the
+# monoenergetic templates of the data release at the median YBe yields; XENONnT (2026) S2-only, arXiv:2601.11296,
+# from the response matrices of the data release (nominal charge yield). Both analyses truncate the spectrum to
+# [0.5, 5] keV (2025: 0.51 keV, the lowest energy of its templates): the efficiency is 0 outside the table.
+XENONNT_EFF_PATHS = {
+    "2025": os.path.join(base_dir, '..', 'lib', 'efficiency_tables', 'XENONnT_NR_2025.dat'),
+    "2026": os.path.join(base_dir, '..', 'lib', 'efficiency_tables', 'XENONnT_NR_2026.dat'),
+}
+
+
+@functools.lru_cache(maxsize=None)
+def xenonnt_efficiency(year, points=1000):
+    """(E [keV], efficiency) of the XENONnT (year) NR efficiency on a grid of points energies between the first and
+    the last row of its table (linear interpolation)"""
+    t = np.loadtxt(XENONNT_EFF_PATHS[year])
+    E = np.linspace(t[0, 0], t[-1, 0], points)
+    return E, np.interp(E, t[:, 0], t[:, 1])
+
+
+def xenonnt_counts(spectrum_fn, year):
+    """Integral of spectrum_fn(E [keV]) times the XENONnT (year) NR efficiency (year '2025' or '2026'): the expected
+    signal per unit exposure [events/kg/day for spectrum_fn in events/kg/day/keV], nothing outside the table"""
+    E, eff = xenonnt_efficiency(year)
+    return np.trapezoid(spectrum_fn(E) * eff, E)
+
+
+def xenonnt2025_counts(spectrum_fn):
+    return xenonnt_counts(spectrum_fn, "2025")
+
+
+def xenonnt2026_counts(spectrum_fn):
+    return xenonnt_counts(spectrum_fn, "2026")
+
+
+# SD structure factors of Klos et al. 2013 (arXiv:1304.7684, Fig. 6, 1b + 2b currents) as tabulated by wimprates
+# v0.5.0: the signal model of the XENONnT (2025) SD-neutron limit, lib/nuclear_responses/chiral_eft/Klos2013_SD.txt
+KLOS2013_SD_PATH = os.path.join(base_dir, '..', 'lib', 'nuclear_responses', 'chiral_eft', 'Klos2013_SD.txt')
+KLOS2013_ISOTOPES = (129, 131)
+KLOS2013_ASSUMPTIONS = ("central", "up", "down")
+
+
+@functools.lru_cache(maxsize=None)
+def _klos2013_table():
+    with open(KLOS2013_SD_PATH) as f:
+        names = [line.split()[3:] for line in f if line.startswith("#   E_R")][0]
+    t = np.loadtxt(KLOS2013_SD_PATH)
+    return t[:, 0], {name: t[:, i + 1] for i, name in enumerate(names)}
+
+
+def klos2013_structure_factor(A, nucleon, ER, assumption="central"):
+    """S_N(E_R) of Klos et al. 2013 (N = 'n' or 'p') of 129Xe or 131Xe (Klos2013_SD.txt, linear interpolation in E_R
+    [keV], 0 above the table), normalized as the HMS2020 S_N: S_N(0) = (2J+1)(J+1)/(pi J) <S_N>^2. assumption:
+    'central' (the middle of the band, the "median" of XENONnT), 'up' or 'down'"""
+    if A not in KLOS2013_ISOTOPES or nucleon not in ("n", "p") or assumption not in KLOS2013_ASSUMPTIONS:
+        raise ValueError("Klos2013: A in %s, nucleon 'n' or 'p', assumption in %s"
+                         % (KLOS2013_ISOTOPES, KLOS2013_ASSUMPTIONS))
+    E, S = _klos2013_table()
+    return np.interp(np.asarray(ER, dtype=float), E, S["S_%s_%d_%s" % (nucleon, A, assumption)], right=0.)
+
+
+def difrate_klos2013(rhoDM, mDM, ER, c, nucleon, target="Xe", jchi=0.5, assumption="central"):
+    """dR/dE_R [events/kg/day/keV] of the axial-vector coupling c [GeV^-2] to one nucleon ('n' or 'p') with the Klos
+    et al. 2013 structure factors of 129Xe and 131Xe (the other xenon isotopes have J = 0): the rate of
+    difrate_chiral with S(q) = c^2 S_N(E_R) of klos2013_structure_factor (sigma_SD = 3 mu_N^2 c^2/(16 pi))"""
+    if target != "Xe":
+        raise ValueError("the Klos2013 structure factors are tabulated for xenon only")
+    ER = np.atleast_1d(np.asarray(ER, dtype=float))
+    rate = np.zeros_like(ER)
+    for A, Z, q, pref in _kinematics(rhoDM, mDM, ER, target):
+        if A not in KLOS2013_ISOTOPES:
+            continue
+        J = nuclear_spin(A, Z)
+        S = c**2 * klos2013_structure_factor(A, nucleon, ER, assumption)
+        rate += pref * 4. * np.pi / (2. * J + 1.) * jchi * (jchi + 1.) / 12. * S
+    return rate
+
+
 def difrate_nreft_O4(rhoDM, mDM, ER, c, nucleon, target="F", basis="Fitz2012", jchi=0.5):
     """dR/dE_R [events/kg/day/keV] of O_4 = S_chi.S_N with the coefficient c [GeV^-2] on one nucleon ('p' or 'n')
     and the one-body NREFT responses basis (rapidd.difrate_dER), scaled by j_chi (j_chi + 1)/(3/4) as the chiral EFT
@@ -877,7 +954,9 @@ def reference_spectrum(reference, limit, mDM, sigma, jchi=0.5, rhoDM=0.3):
       'HMS2020'  axial-vector coupling to one nucleon, HMS central structure factors with the two-body currents
                  (difrate_chiral);
       'Fitz2012' O_4 on one nucleon with the one-body NREFT responses of arXiv:1203.3542 (rapidd.difrate_dER with
-                 basis 'Fitz2012', i.e. Sigma' + Sigma'')."""
+                 basis 'Fitz2012', i.e. Sigma' + Sigma'');
+      'Klos2013' axial-vector coupling to one nucleon, Klos et al. 2013 structure factors (1b + 2b currents, the
+                 central value of the band tabulated by wimprates; difrate_klos2013)."""
     from .references import REFERENCES, resolve
     ref = REFERENCES[resolve(reference)]
     target, model = ref.target, ref.signal[limit]
@@ -892,6 +971,8 @@ def reference_spectrum(reference, limit, mDM, sigma, jchi=0.5, rhoDM=0.3):
         return lambda E: difrate_chiral(rhoDM, mDM, E, ChiralCouplings(c4A=aA), target, jchi=jchi)
     if model == "Fitz2012":
         return lambda E: difrate_nreft_O4(rhoDM, mDM, E, c, nucleon, target, "Fitz2012", jchi)
+    if model == "Klos2013":
+        return lambda E: difrate_klos2013(rhoDM, mDM, E, c, nucleon, target, jchi)
     raise ValueError("unknown SD reference model %s" % model)
 
 
@@ -932,7 +1013,8 @@ def preferred_limits(counts, reference):
     """Published limits of the reference ordered by preference: first the one whose reference model is closest to
     the signal of the model (counts of model_counts: SI if N_SI >= N_SD, otherwise SD_p or SD_n by the larger of the
     p-only and n-only SD counts), then the others in the order of the reference (fallback when the first limit has
-    no value at the mass)"""
+    no value at the mass). A reference without the preferred SD limit (e.g. SD_p of XENONnT, which publishes only
+    SD_n) uses its other SD limit first: an SD event count, closer in shape than the SI one."""
     from .references import REFERENCES, resolve
     limits = REFERENCES[resolve(reference)].limits
     if counts["SI"] >= counts["SD"]:
@@ -942,5 +1024,8 @@ def preferred_limits(counts, reference):
     else:
         first = "SD_n"
     if first not in limits:
-        return tuple(limits)
+        other_sd = {"SD_p": "SD_n", "SD_n": "SD_p"}.get(first)
+        if other_sd not in limits:
+            return tuple(limits)
+        first = other_sd
     return (first,) + tuple(k for k in limits if k != first)

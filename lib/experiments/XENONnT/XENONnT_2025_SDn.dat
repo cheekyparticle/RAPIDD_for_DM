@@ -1,0 +1,16 @@
+# 90% CL upper limit (power-constrained at -1 sigma) on the spin-dependent DM-neutron cross section from XENONnT,
+# First Search for Light Dark Matter in the Neutrino Fog with XENONnT, arXiv:2409.17868, PRL 134, 111802 (2025), for an exposure of 3.51 tonne-years (SR0 + SR1).
+# Solid black curve of Fig. 3(C), extracted from the vector paths of the published figure (linear mass axis and
+# log cross-section axis calibrated on the major tick marks, residual < 3e-5 dex); the vertices of the path are at integer masses.
+# rho_DM = 0.3 GeV/cm^3. Outside the tabulated masses the limit is not defined.
+# DM mass [GeV]          sigma_SD_n [cm^2]
+       3.000000    1.30814904918e-36
+       4.000000    1.95601988375e-38
+       5.000000    2.01150079362e-39
+       6.000000    3.84327159005e-40
+       7.000000    1.14447681389e-40
+       8.000000    5.01544662771e-41
+       9.000000    3.07954158106e-41
+      10.000000    2.22951251747e-41
+      11.000000    1.86153775189e-41
+      12.000000    1.50440380031e-41

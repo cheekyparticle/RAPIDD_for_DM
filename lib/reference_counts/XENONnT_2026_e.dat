@@ -1,4 +1,4 @@
-# N_ref(sigma)/sigma [events/kg/day per cm^2] of the reference XENONnT_S2only
+# N_ref(sigma)/sigma [events/kg/day per cm^2] of the reference XENONnT_2026_e
 # source: arXiv:2601.11296
 # target: Xe
 # reference signal model per limit: e: heavy mediator: O_1 contact, F_DM = 1, sigma_e = mu^2 c_1^2/(16 pi m_chi^2 m_e^2)
@@ -7,8 +7,8 @@
 # efficiency / window: XENONnT E_ER in [0.04, 0.7] keV = E_ER = E_e + E_deexcitation of the shell in [0.04, 0.7] keV_ee, efficiency 1 (the ER signal efficiency has not been reported yet by XENONnT)
 # DM spin: j_chi = 1/2
 # notes: Essig2017: the ionization form factors of arXiv:1206.2644, 1703.00910 (wimprates v0.5.0 tables, lib/atomic_responses/Essig2017), 5 outer shells 4s ... 5p, as the collaboration (wimprates); ER signal efficiency not yet reported by XENONnT: efficiency 1 until it is
-# generator: python -m rapidd.references XENONnT_S2only (rapidd.references.write_reference_table)
-# RAPIDD commit: d9ebaeee9a27fb7fa2e590c5b700066a88b1012d
+# generator: python -m rapidd.references XENONnT_2026_e (rapidd.references.write_reference_table)
+# RAPIDD commit: f90bb7c2d50f769ec3d73be89f5e4a6893be0f2d (with uncommitted changes)
 # interpolation: log-log in mDM; 0 below the first nonzero mass, no value above the grid
 # columns: mDM [GeV] e
 5.000000000e-04 0.000000000e+00

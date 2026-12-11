@@ -1,4 +1,4 @@
-'''References of the published DM-electron limits (rapidd.references: XENONnT_S2only, DAMICM2025, DarkSide50) and the
+'''References of the published DM-electron limits (rapidd.references: XENONnT_2026_e, DAMICM2025, DarkSide50) and the
 response options of the DM-electron rate (Essig2017 and Catena2019 for xenon, QCDark1 and QCDark2 for silicon).'''
 import os
 import warnings
@@ -55,12 +55,12 @@ def _rate(m, target, responses, shells=None):
 @pytest.mark.parametrize("m", [9.999963e-02, 4.999994e-01])
 def test_essig2017_reproduces_wimprates(m):
     """the Essig2017 rate in the XENONnT ROI = S_wimprates of examples/xenonnt_dme_limit_rapidd_ff.py, i.e.
-    S_RAPIDD(Catena2019) / column 3 of XENONnT_DMe_SI_RAPIDD_FF.dat, within 3%: column 3 underestimates the
+    S_RAPIDD(Catena2019) / column 3 of XENONnT_2026_DMe_SI_RAPIDD_FF.dat, within 3%: column 3 underestimates the
     wimprates formula integrated directly by 1.6 - 2.3% (linear interpolation of its 80-point spectra), while the
     Essig2017 option reproduces it within 0.5% (lib/atomic_responses/Essig2017/README.md)"""
-    s_cat = rf.window_counts("XENONnT_S2only", _rate(m, "Xe", "Catena2019", XE_SHELLS_PAPER))
-    s_ess = rf.window_counts("XENONnT_S2only", _rate(m, "Xe", "Essig2017", XE_SHELLS_PAPER))
-    s_wr = s_cat / _column(os.path.join(EXP_DIR, "XENONnT", "XENONnT_DMe_SI_RAPIDD_FF.dat"), m)
+    s_cat = rf.window_counts("XENONnT_2026_e", _rate(m, "Xe", "Catena2019", XE_SHELLS_PAPER))
+    s_ess = rf.window_counts("XENONnT_2026_e", _rate(m, "Xe", "Essig2017", XE_SHELLS_PAPER))
+    s_wr = s_cat / _column(os.path.join(EXP_DIR, "XENONnT", "XENONnT_2026_DMe_SI_RAPIDD_FF.dat"), m)
     assert s_ess == pytest.approx(s_wr, rel=0.03)
 
 
@@ -86,9 +86,9 @@ def test_qcdark1_needs_the_user_tables(monkeypatch):
 
 
 def test_xenonnt_efficiency_is_one_and_documented():
-    ref = rf.REFERENCES["XENONnT_S2only"]
+    ref = rf.REFERENCES["XENONnT_2026_e"]
     assert "not yet reported" in ref.notes
-    with open(rf.reference_table_path("XENONnT_S2only")) as f:
+    with open(rf.reference_table_path("XENONnT_2026_e")) as f:
         assert "not yet reported" in f.read()
 
 
@@ -104,7 +104,7 @@ def test_reference_per_sigma_restores_coefficients_halo_and_responses(lisanti_ha
     rapidd.read_halo(lisanti_halo)
     rapidd.set_any_Ecoeff(0.3, 4)
     rapidd.set_any_Ecoeff(0.2, 1, interaction="long-range")
-    a = rf.reference_per_sigma("XENONnT_S2only", "e", 0.1)
+    a = rf.reference_per_sigma("XENONnT_2026_e", "e", 0.1)
     rf.reference_per_sigma("DarkSide50", "e", 0.1)
     assert rapidd.Ce_val(4) == 0.3 and rapidd.Ce_LR_val(1) == 0.2 and rapidd.Ce_val(1) == 0.
     assert rapidd.loaded_halo() == lisanti_halo
@@ -113,7 +113,7 @@ def test_reference_per_sigma_restores_coefficients_halo_and_responses(lisanti_ha
         os.path.abspath(os.path.join(rapidd.atomic_resp_dir, "atomic_response_1"))
     # the reference uses its own halo, not the loaded one
     rapidd.read_halo(rapidd.halo_path)
-    assert rf.reference_per_sigma("XENONnT_S2only", "e", 0.1) == a
+    assert rf.reference_per_sigma("XENONnT_2026_e", "e", 0.1) == a
 
 
 def test_essig_option_rejects_higher_responses():
@@ -133,13 +133,13 @@ def test_essig_option_rejects_higher_responses():
 
 def test_no_signal_below_the_window():
     # 1 MeV: below the end point of every window
-    for ref in ("XENONnT_S2only", "DarkSide50"):
+    for ref in ("XENONnT_2026_e", "DarkSide50"):
         assert rf.reference_per_sigma(ref, "e", 0.001) == 0.
         assert rf.reference_table(ref, "e", 0.001) == 0.
 
 
 def test_electron_registry_entries():
-    for name, target, responses in (("XENONnT_S2only", "Xe", "Essig2017"), ("DAMICM2025", "Si", "QCDark1"),
+    for name, target, responses in (("XENONnT_2026_e", "Xe", "Essig2017"), ("DAMICM2025", "Si", "QCDark1"),
                                     ("DarkSide50", "Ar", "Catena2019")):
         ref = rf.REFERENCES[name]
         assert ref.target == target and ref.limits == ("e",) and ref.responses == responses
@@ -150,7 +150,7 @@ def test_reference_per_sigma_restores_the_default_responses_when_none_was_tracke
     """with no xenon responses read from Python before, the reference computation leaves the default (Catena2019)
     W_1 loaded, not the Essig2017 one"""
     rapidd.core._LOADED_ATOMIC.clear()
-    rf.reference_per_sigma("XENONnT_S2only", "e", 0.1)
+    rf.reference_per_sigma("XENONnT_2026_e", "e", 0.1)
     assert os.path.abspath(rapidd.loaded_atomic_responses("Xe", 1)) == \
         os.path.abspath(os.path.join(rapidd.atomic_resp_dir, "atomic_response_1"))
 
